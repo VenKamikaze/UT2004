@@ -1,9 +1,9 @@
 # 01: vnet as a transport for UT2004
 
 - **Repo:** `VenKamikaze/UT2004` (this fork)
-- **Branch:** to be created once the [decisions](#decisions-needed) are made
+- **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
-- **Status:** draft for review, 24 Dec 2026. Nothing is implemented.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Not started. Who hosts the relay is still open; it is not needed before step 3.
 
 ## Summary
 
@@ -16,7 +16,7 @@
 - UDP has to stay in any case: it is what retail 3369 clients and servers speak.
 - What vnet adds is **independence and private games**: a six-letter code to share, one small relay you run yourself, and no need for `master.ut2004.dev`, its list of allowed origins, or its TURN server.
 
-If you do not need that independence, the honest recommendation is to do nothing here. The current layer is good.
+**Decided:** rooms are added beside the existing paths, which do not change.
 
 ## What exists today
 
@@ -55,8 +55,8 @@ Line numbers are for commit `d443c2b`.
 |---|---|
 | **A. Replace everything** | No. Cuts off every retail client and server |
 | **B. Keep UDP, replace the WebRTC layer** | Not now. Removes about 1,900 lines and libdatachannel, but loses direct joins to native servers, the listing and real addresses. See [Before vnet could replace WebRTC](#before-vnet-could-replace-webrtc) |
-| **C. Add rooms as a third transport** | **Recommended.** Nothing existing changes, and it can be compiled out |
-| **D. Run your own web master and TURN** | Little or no game code (`WebMasterServer` is an ini setting) and keeps every feature. Worth asking upstream whether the source is available; if it is, compare it with C before starting |
+| **C. Add rooms as a third transport** | **Chosen.** Nothing existing changes, and it can be compiled out |
+| **D. Run your own web master and TURN** | Little or no game code (`WebMasterServer` is an ini setting) and keeps every feature. Not chosen. It depends on source that is not public as far as a search could tell. Asking upstream about it stays worthwhile, but C does not wait for the answer |
 
 The rest of this brief is option C.
 
@@ -146,7 +146,9 @@ RoomDirect=True
 RoomClientRate=60000
 ```
 
-With no relay set, the menu entries are hidden.
+With no relay set, which is the default, the menu entries are hidden. `RoomDirect` is also a checkbox in the menu, on by default, with a line saying that players in the room can then learn each other's addresses. It only has an effect in browsers.
+
+The relay always comes from the ini or, on the web, from the page's own build. A link or a code never names one.
 
 ### 7. When something drops
 
@@ -188,7 +190,7 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 
 **Needed for this brief**
 
-- The tag `v0.6.0`, or a fixed commit.
+- vnet pinned by commit, `6f89282`, during development. The tag `v0.6.0` waits for the user's own testing of vnet; a release of the game with rooms in it should pin the tag.
 - An MSVC build in vnet's CI, as the Windows release of the game uses MSVC.
 
 **Useful, each its own vnet brief**
@@ -232,11 +234,14 @@ That is roughly what `WebRtc.cpp` already does, so there is no strong case for i
 - **Another transport to maintain,** in code that changes upstream. Keeping it in its own files limits conflicts.
 - **Safari is untested** in vnet; the game's web page does not list it as supported either.
 
-## Decisions needed
+## Decisions
 
-1. **What is the goal?** Independence from the web master and private games: option C. Less code or better latency: do nothing. *Recommendation: C, after asking upstream about D.*
-2. **Who runs the relay, and where?** It needs a public server and a domain.
-3. **Room size.** One cap for the whole relay. *Recommendation: 33, for 32 players and the host.*
-4. **Direct paths between browsers on by default?** Players in the room can then learn each other's addresses; today's WebRTC joins already show them to the host. *Recommendation: on, with a menu setting.*
-5. **May a link name a relay?** Then anyone could make a page connect to any server. *Recommendation: no. The relay comes from the ini or the page.*
-6. **This fork only, or upstream too?** Upstream wants an issue before any new feature, wants AI use disclosed, and does not accept AI co-author trailers or AI-written pull request text (`CONTRIBUTING.md`). Commits made with those trailers would have to be redone. *Recommendation: fork first.*
+Settled by the user on 24 Dec 2026. Do not reopen them while implementing; if one turns out to be wrong, stop and ask.
+
+1. **Rooms are added as a third transport** (option C). UDP and WebRTC stay as they are.
+2. **Room size:** 33 members, for 32 players and the host. It is one cap for the whole relay.
+3. **Direct paths between browsers are on by default,** with a menu setting to turn them off.
+4. **A link or code cannot name a relay.** Otherwise anyone could make a page that connects players to a server of their choosing.
+5. **This fork first.** Nothing goes upstream from this work as it is: upstream wants an issue before any new feature, wants AI use disclosed, and accepts neither AI co-author trailers nor AI-written pull request text (`CONTRIBUTING.md`).
+
+**Still open: who runs the relay, and where.** It needs a public server, a domain and a certificate. Steps 1 and 2 can use a relay on the developer's machine; step 3 needs the real one before players can use it.
