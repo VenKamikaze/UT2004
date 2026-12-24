@@ -13,6 +13,7 @@ Revision history:
 
 #include "UnIpDrv.h"
 #include "UnTcpNetDriver.h"
+#include "Room.h"
 
 /*-----------------------------------------------------------------------------
 	Declarations.
@@ -130,7 +131,7 @@ FString UTcpipConnection::LowLevelGetRemoteAddress()
 	guard(UTcpipConnection::LowLevelGetRemoteAddress);
 	// Favorites and saved admin logins are keyed by this text. Every host without an address has address 0,
 	// and a server joined by its domain is found again after its address changed.
-	if( Driver && Driver->ServerConnection==this && (HostTextSignal( *URL.Host ) || HostTextDomain( *URL.Host.Locs() )) )
+	if( Driver && Driver->ServerConnection==this && (HostTextSignal( *URL.Host ) || HostTextRoomCode( *URL.Host ).Len() || HostTextDomain( *URL.Host.Locs() )) )
 		return FString::Printf( TEXT("%s:%i"), *URL.Host, URL.Port );
 	return IpString(RemoteAddr.sin_addr,ntohs(RemoteAddr.sin_port));
 	unguard;
@@ -166,6 +167,15 @@ UBOOL UTcpNetDriver::InitConnect( FNetworkNotify* InNotify, FURL& ConnectURL, FS
 	guard(UTcpNetDriver::InitConnect);
 	if( !Super::InitConnect( InNotify, ConnectURL, Error ) )
 		return 0;
+	// Such a host is only reached through its relay
+	if( HostTextRoomSuffix( *ConnectURL.Host ) )
+	{
+		if( !InitSockets( Error ) || !RoomConnect( ConnectURL, Error ) )
+			return 0;
+		UAssetDownload::Offer( ServerConnection );
+		return 1;
+	}
+	RoomLeaveIdle();
 	// Such a client never sends UDP, and a browser has no UDP socket to open. Nor has a web-only server one to answer,
 	// or a host without an address. Every other server is tried over UDP first, its WebRTC details are for when that gets no answer.
 	if( WebRtcOnly() || ConnectURL.GetOption(TEXT("WebOnly="), NULL) || HostTextSignal( *ConnectURL.Host ) )
@@ -222,8 +232,14 @@ UBOOL UTcpNetDriver::InitListen( FNetworkNotify* InNotify, FURL& LocalURL, FStri
 	LocalURL.Host = IpString(LocalAddr.sin_addr);
 	LocalURL.Port = ntohs( LocalAddr.sin_port );
 	debugf( NAME_DevNet, TEXT("TcpNetDriver on port %i"), LocalURL.Port );
-	WebRtcListen();
-	if( WebRtcOnly() && !WebRtc )
+	// Players find a WebRTC port through the listing, which a room is kept out of
+	if( LocalURL.HasOption(TEXT("Room")) )
+		RoomListen();
+	else
+		RoomLeaveIdle();
+	if( !Room )
+		WebRtcListen();
+	if( WebRtcOnly() && !WebRtc && !Room )
 	{
 		Error = TEXT("WebRTC listening failed");
 		return 0;
@@ -396,6 +412,7 @@ void UTcpNetDriver::TickDispatch( FLOAT DeltaTime )
 	unclock(TCPNetDriverTime);
 	SendRebind();
 	WebRtcTick();
+	RoomTick();
 	PackageServerTick( this );
 
 	// A filtered game port never answers, the WebRTC port the server advertises may still get through
@@ -441,6 +458,7 @@ void UTcpNetDriver::LowLevelDestroy()
 {
 	guard(UTcpNetDriver::LowLevelDestroy);
 	WebRtcDestroy();
+	RoomDestroy();
 	PackageServerStop( this );
 
 	// Close the socket.

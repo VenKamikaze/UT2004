@@ -932,6 +932,8 @@ void UNetConnection::Tick()
 	INT Rate = CurrentNetSpeed;
 	if( !Driver->ServerConnection )
 		Rate = Max( Rate, Min( Actor ? Driver->MinClientRate : Driver->MinDownloadRate, Driver->MaxClientRate ) );
+	if( MaxRate )
+		Rate = Min( Rate, MaxRate );
 
 	// Update queued byte count.
 	FLOAT DeltaBytes = Rate * DeltaTime;
@@ -964,8 +966,15 @@ void UNetConnection::Tick()
 
 	// Flush.
 	PurgeAcks();
-	if( TimeSensitive || Driver->Time-LastSendTime>Driver->KeepAliveTime )
+	// A budget rather than a least interval, which would halve the rate of a server that ticks just above it.
+	FlushBudget = Min( FlushBudget + DeltaTime*MaxFlushRate, 2.f );
+	UBOOL MayFlush = !MaxFlushRate || FlushBudget>=1.f;
+	if( (TimeSensitive && MayFlush) || Driver->Time-LastSendTime>Driver->KeepAliveTime )
+	{
+		if( TimeSensitive && MaxFlushRate )
+			FlushBudget = Max( FlushBudget-1.f, 0.f );
 		FlushNet();
+	}
 
 	guard(TickDownload);
 

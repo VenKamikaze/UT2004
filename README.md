@@ -100,6 +100,17 @@ A server listed on the web master logs its link as `Join link:` and keeps it acr
 
 A server with a domain name can set `ServerDomain=play.example.com` in `[IpDrv.MasterServerLink]`. It advertises the name as the `Domain` server detail. The web master lists the name once its DNS A record is the address the server posts from, and players then join, see and keep the server in their favorites by the name, so it is found again after its address changes. Up to 64 characters, lowercase letters, digits, `-` and `.`.
 
+### Rooms
+
+A room is a private game that players join by a six-letter code. All of its packets go through a [vnet](https://github.com/VenKamikaze/vnet) relay that you run, so neither the host nor the players forward a port, and no server list is involved. There are no menus for it yet, and releases do not have it: configure your own build with `-DUT_VNET=ON`.
+
+1. Start the relay, `vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000`, on a server that everyone reaches on UDP port 7777.
+2. Set `RoomRelayUdp=<server>:7777` under `[IpDrv.TcpNetDriver]` in `UT2004.ini`, on the host and on each player's machine.
+3. Host with `UCC server DM-Rankin?Room`, or in the game with the console command `open DM-Rankin?Listen?Room`. The log has the code, and the console command `ROOM` shows it.
+4. Join with the console command `open <code>.room`.
+
+The code stays the same over map changes. When the host loses the relay, the room is gone and the host makes another with a new code. Bans in a room go by the player's id, as the players' addresses are not known.
+
 ## Files and logs
 
 | Platform | Settings, saves and `UT2004.log` |

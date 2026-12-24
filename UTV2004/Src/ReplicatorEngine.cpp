@@ -415,8 +415,8 @@ void UReplicatorEngine::Tick( FLOAT DeltaSeconds )
 				DemoDriver = 0;
 		
 			FString Error;
-			// Such a host is only reached over WebRTC, which the proxy does not do
-			UBOOL Named = !DemoDriver && HostTextSignalSuffix( *URL.Host );
+			// Such a host is only reached over WebRTC or a relay, which the proxy does not do
+			UBOOL Named = !DemoDriver && (HostTextSignalSuffix( *URL.Host ) || HostTextRoomSuffix( *URL.Host ));
 			if( Named )
 				debugf( TEXT("%s has no address, the proxy cannot join it"), *URL.Host );
 			if( !Named && ConnectDriver->InitConnect( this, URL, Error ) )

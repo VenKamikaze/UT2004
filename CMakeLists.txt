@@ -124,6 +124,7 @@ add_custom_target(ut_stage ALL
   VERBATIM)
 
 option(UT_STATIC_LINK "Link the engine modules into the executables instead of loading them at runtime" OFF)
+option(UT_VNET "Build private games in a room on a vnet relay, joined by a six symbol code" OFF)
 
 add_library(ut_common INTERFACE)
 target_compile_features(ut_common INTERFACE cxx_std_17)
@@ -539,6 +540,17 @@ if(UT_ASSETS_DIR AND TARGET UCC)
       COMMAND ut_tests DM-Rankin?game=XGame.xDeathMatch?MinPlayers=4?QuickStart=true -INI=Smoke.ini -USERINI=SmokeUser.ini -nohomedir -multihome=127.0.0.1 -PORT=7800
       WORKING_DIRECTORY ${UT_SYSTEM_DIR})
     list(APPEND UT_SERVER_TESTS engine)
+  endif()
+  if(UT_VNET)
+    # A game through a real relay, for where one was built (go build ./cmd/vnet-relay in vnet's relay folder)
+    find_program(UT_VNET_RELAY vnet-relay DOC "The vnet relay the room test runs")
+    find_package(Python3 COMPONENTS Interpreter)
+    if(UT_VNET_RELAY AND Python3_FOUND AND CMAKE_HOST_LINUX)
+      add_test(NAME room_smoke
+        COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/Tools/RoomSmoke.py --relay ${UT_VNET_RELAY} --ucc $<TARGET_FILE:UCC> --client $<TARGET_FILE:SDLLaunch>
+        WORKING_DIRECTORY ${UT_SYSTEM_DIR})
+      list(APPEND UT_SERVER_TESTS room_smoke)
+    endif()
   endif()
   # They share the inis. Each server gets ports of its own, as on Linux a killed server holds its ports until its exit
   # is done, which can be after the next test started. They listen on loopback only, which keeps the Windows firewall

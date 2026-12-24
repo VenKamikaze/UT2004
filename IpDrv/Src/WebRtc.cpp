@@ -684,6 +684,20 @@ UBOOL WebRtcHostState( const char* Json )
 	return 1;
 }
 
+// The web master drops the host with its socket. The id stays, for when a later game is listed.
+void WebRtcHostClose()
+{
+	if( !HostSocket || !HostSocket->Socket )
+		return;
+	HostSocket->Socket->resetCallbacks();
+	HostSocket->Socket->close();
+	HostSocket->Socket.reset();
+	HostSocket->Logged = FWebRtcHostSocket::New;
+	std::lock_guard<std::mutex> Guard( HostSocket->Lock );
+	HostSocket->Answered = false;
+	HostSocket->Offers.clear();
+}
+
 static INT ProbeTriesLeft = WEBRTC_PROBE_TRIES;
 
 void WebRtcHostThroughWebMaster()

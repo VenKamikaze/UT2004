@@ -926,6 +926,15 @@ UBOOL ULevel::ToFloor( AActor* InActor, UBOOL InAlign, AActor* InIgnoreActor )
 	ULevel networking related functions.
 -----------------------------------------------------------------------------*/
 
+// Whether a server actor tells the masters about the server. These are script classes of IpDrv, so they go by name.
+static UBOOL ListsServer( UClass* Class )
+{
+	for( ; Class; Class=Class->GetSuperClass() )
+		if( !appStricmp( Class->GetName(), TEXT("MasterServerUplink") ) || !appStricmp( Class->GetName(), TEXT("UdpGamespyUplink") ) )
+			return 1;
+	return 0;
+}
+
 //
 // Start listening for connections.
 //
@@ -971,6 +980,11 @@ UBOOL ULevel::Listen( FString& Error )
 			debugf(NAME_DevNet, TEXT("Spawning: %s"), Str );
 			UClass* HelperClass = StaticLoadClass( AActor::StaticClass(), NULL, Str, NULL, LOAD_NoFail, NULL );
 
+			if( NetDriver->IsPrivate() && ListsServer( HelperClass ) )
+			{
+				debugf( TEXT("This game is private, not starting %s"), HelperClass->GetName() );
+				continue;
+			}
 			AActor* Actor = SpawnActor( HelperClass );
 			while( Actor && ParseToken(Ptr,Str,ARRAY_COUNT(Str),1) )
 			{

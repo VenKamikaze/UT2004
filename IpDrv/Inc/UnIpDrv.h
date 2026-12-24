@@ -310,6 +310,8 @@ UBOOL WebMasterLinkTake( FString& Link, FString& Token );
 // A host on the web master's socket sends its state there and returns true. A page always is one, a native server
 // when its WebRTC port turned out closed.
 UBOOL WebRtcHostState( const char* Json );
+// Ends the listing of a server that players reach through the web master
+void WebRtcHostClose();
 // The WebRTC details the web master lists for a driver whose own are Own: signal:<id> for a host on its socket,
 // empty while there is nothing to list yet.
 FString WebRtcListedDetails( const FString& Own );

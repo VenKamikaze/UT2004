@@ -68,6 +68,7 @@ class ENGINE_API UNetDriver : public USubsystem
 	TArray<FString>				DownloadManagers;
 	UBOOL						DisableKSecFix;
 	TArrayNoInit<FStringNoInit> ClientRedirectURLs;
+	FString						ConnectError;	// Why the connection to the server failed, empty when the driver cannot tell.
 
 	// Constructors.
 	UNetDriver();
@@ -88,6 +89,10 @@ class ENGINE_API UNetDriver : public USubsystem
 	virtual UBOOL Exec( const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
 	virtual void NotifyActorDestroyed( AActor* Actor );
     virtual UBOOL IsDemoDriver() { return 0; } // sjs
+	// A server that is not to be listed anywhere.
+	virtual UBOOL IsPrivate() { return 0; }
+	// The player is back in the menu, but this driver stays until the next map cleans it up.
+	virtual void LeaveRoom() {}
 	// The secret a player gets at login, none from a driver that cannot move a connection.
 	virtual FString NewRebindToken() { return FString(); }
 	UNetConnection* FindRebind( const FString& Token, UClass* Class=NULL );

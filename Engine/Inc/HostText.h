@@ -19,12 +19,16 @@ inline UBOOL HostTextId( const TCHAR* Id )
 }
 
 // Such a host is never looked up, a malformed one and the fully qualified spelling with a trailing dot included
-inline UBOOL HostTextSignalSuffix( const TCHAR* Host )
+inline UBOOL HostTextSuffix( const TCHAR* Host, const TCHAR* Suffix )
 {
-	INT Len = appStrlen( Host );
+	INT Len = appStrlen( Host ), SuffixLen = appStrlen( Suffix );
 	while( Len && Host[Len-1]=='.' )
 		Len--;
-	return Len>=7 && !appStrnicmp( Host+Len-7, TEXT(".signal"), 7 );
+	return Len>=SuffixLen && !appStrnicmp( Host+Len-SuffixLen, Suffix, SuffixLen );
+}
+inline UBOOL HostTextSignalSuffix( const TCHAR* Host )
+{
+	return HostTextSuffix( Host, TEXT(".signal") );
 }
 
 // The id of a name in either case, in lowercase, or empty when Host is no name
@@ -41,11 +45,34 @@ inline UBOOL HostTextSignal( const TCHAR* Host )
 	return HostTextSignalId( Host ).Len() > 0;
 }
 
+// A game in a room on a relay (Room.cpp) is <room code>.room. The code would leak to DNS, so like .signal it is never looked up.
+#define HOST_ROOM_CODE_LEN 6
+
+inline UBOOL HostTextRoomSuffix( const TCHAR* Host )
+{
+	return HostTextSuffix( Host, TEXT(".room") );
+}
+
+// The code of a room's name in either case, in uppercase as the relay writes it, or empty when Host is no such name.
+// The relay's alphabet leaves out I, O, 0 and 1.
+inline FString HostTextRoomCode( const TCHAR* Host )
+{
+	if( appStrlen( Host )!=HOST_ROOM_CODE_LEN+5 || !HostTextRoomSuffix( Host ) )
+		return FString();
+	FString Code = FString( Host ).Left( HOST_ROOM_CODE_LEN ).Caps();
+	for( INT i=0; i<HOST_ROOM_CODE_LEN; i++ )
+		if( !appStrchr( TEXT("ABCDEFGHJKLMNPQRSTUVWXYZ23456789"), (*Code)[i] ) )
+			return FString();
+	return Code;
+}
+
 // A name in lowercase, any other host unchanged
 inline FString HostTextCanonical( const FString& Host )
 {
 	FString Id = HostTextSignalId( *Host );
-	return Id.Len() ? Id + TEXT(".signal") : Host;
+	if( Id.Len() )
+		return Id + TEXT(".signal");
+	return HostTextRoomCode( *Host ).Len() ? Host.Locs() : Host;
 }
 
 // A DNS name a server may declare and a client may join by. It goes into join URLs, favorites and the sandbox's folder
@@ -54,7 +81,7 @@ inline FString HostTextCanonical( const FString& Host )
 inline UBOOL HostTextDomain( const TCHAR* Host )
 {
 	INT Len = appStrlen( Host ), LastLabel = 0;
-	if( Len<3 || Len>64 || HostTextSignalSuffix( Host ) )
+	if( Len<3 || Len>64 || HostTextSignalSuffix( Host ) || HostTextRoomSuffix( Host ) )
 		return 0;
 	for( INT i=0; i<Len; i++ )
 	{

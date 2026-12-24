@@ -1114,7 +1114,7 @@ static UBOOL GSandboxTravel = 0, GSandboxJoin = 0;
 static UBOOL SandboxTravelAllowed( FURL& URL )
 {
 	static FBudget Budget( 2.f, 1.f/15.f );
-	const TCHAR* Local[] = { TEXT("Listen"), TEXT("load"), TEXT("push"), TEXT("pop"), TEXT("restart") };
+	const TCHAR* Local[] = { TEXT("Listen"), TEXT("Room"), TEXT("load"), TEXT("push"), TEXT("pop"), TEXT("restart") };
 	for( INT i=URL.Op.Num()-1; i>=0; i-- )
 	{
 		FString Key = URL.Op(i);
@@ -1206,10 +1206,12 @@ UBOOL UGameEngine::Browse( FURL URL, const TMap<FString,FString>* TravelInfo, FS
 		GSandboxEnter( TEXT(""), 0 );
 		LastURL.RemoveOption(TEXT("SpectatorOnly="));
 		LastURL.RemoveOption(TEXT("Listen"));
+		LastURL.RemoveOption(TEXT("Room"));
 		LastURL.RemoveOption(TEXT("LAN"));
 
 		URL.RemoveOption(TEXT("SpectatorOnly="));
 		URL.RemoveOption(TEXT("Listen"));
+		URL.RemoveOption(TEXT("Room"));
 		URL.RemoveOption(TEXT("LAN"));
 
 		debugf( NAME_Log, LocalizeError(TEXT("AbortToEntry"),TEXT("Engine")) );
@@ -1220,6 +1222,8 @@ UBOOL UGameEngine::Browse( FURL URL, const TMap<FString,FString>* TravelInfo, FS
         }
 		NotifyLevelChange();
 
+		if( GLevel && GLevel!=GEntry && GLevel->NetDriver )
+			GLevel->NetDriver->LeaveRoom();
 		GLevel = GEntry;
         if( GLevel )
         {
@@ -3294,6 +3298,8 @@ void UGameEngine::SetClientTravel( UPlayer* Player, const TCHAR* NextURL, UBOOL 
 	// Prevent dumbasses from crashing the game by attempting to connect to their own listen server
 	if ( LastURL.HasOption(TEXT("Listen")) )
 		LastURL.RemoveOption(TEXT("Listen"));
+	if ( LastURL.HasOption(TEXT("Room")) )
+		LastURL.RemoveOption(TEXT("Room"));
 
 	unguard;
 }

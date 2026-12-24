@@ -90,6 +90,9 @@ class ENGINE_API UNetConnection : public UPlayer
 	DOUBLE			LastTickTime;			// Last time of polling.
 	DOUBLE			LastRepTime;			// Time of last replication.
 	INT				QueuedBytes;			// Bytes assumed to be queued up.
+	INT				MaxRate;				// Most bytes a second this connection may send, 0 for no limit of its own.
+	FLOAT			MaxFlushRate;			// Most packets a second sent because their contents are time-sensitive, 0 for one each tick.
+	FLOAT			FlushBudget;			// Such packets that may go now.
 	INT				TickCount;				// Count of ticks.
 	UBOOL			PassedChallenge;		// Whether client has passed the challenge/response mechanism.
 	FString			RebindToken;			// Secret the server gave at login, which moves the connection to a new address.

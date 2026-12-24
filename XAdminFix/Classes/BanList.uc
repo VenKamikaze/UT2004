@@ -7,6 +7,12 @@ static function bool IsSharedID( string ID )
 	return ID ~= "0aa1700a23b72d6d8cf32fc70dda27ed" || ID ~= "6295f0aadbde98d7e4aa9c6fc34f9ead";
 }
 
+// A player in a room on a relay has a made up address, which the next one to join may get. No real address starts with 0.
+static function bool IsRoomAddress( string IP )
+{
+	return Left(IP, 2) == "0.";
+}
+
 static function bool Add( AccessControl AC, PlayerController C, bool bSession )
 {
 	local string IP, ID;
@@ -19,6 +25,15 @@ static function bool Add( AccessControl AC, PlayerController C, bool bSession )
 	if ( Port != -1 )
 		IP = Left(IP, Port);
 	ID = C.GetPlayerIDHash();
+	if ( IsRoomAddress(IP) )
+	{
+		IP = "";
+		if ( !AC.bBanByID || IsSharedID(ID) )
+		{
+			Log("No ban is possible for"@C.PlayerReplicationInfo.PlayerName$", who has no ID to ban by and plays through a relay");
+			return false;
+		}
+	}
 	Log("Adding"@Eval(bSession, "Session", "Global")@"Ban for: "$IP@ID@C.PlayerReplicationInfo.PlayerName);
 
 	if ( bSession )
@@ -42,8 +57,14 @@ static function bool Add( AccessControl AC, PlayerController C, bool bSession )
 
 static function bool BanPlayer( AccessControl AC, PlayerController C, bool bSession )
 {
-	if ( AC.IsAdmin(C) || !Add(AC, C, bSession) )
+	if ( AC.IsAdmin(C) )
 		return false;
+	if ( !Add(AC, C, bSession) )
+	{
+		if ( !IsRoomAddress(C.GetPlayerNetworkAddress()) )
+			return false;
+		C.ClientNetworkMessage("AC_Kicked", AC.DefaultKickReason);
+	}
 	if ( C.Pawn != None )
 		C.Pawn.Destroy();
 	C.Destroy();

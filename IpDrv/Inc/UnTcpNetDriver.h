@@ -77,6 +77,9 @@ class IPDRV_API UTcpNetDriver : public UNetDriver
 	INT			ReopenPort;
 	DOUBLE		ReopenTime;
 
+	// This driver's port in a room on a relay, implemented in Room.cpp. Also set for a server that wanted a room and has none yet.
+	struct FRoomPort* Room;
+
 	// Constructor.
 	void StaticConstructor();
 	UTcpNetDriver()
@@ -89,6 +92,9 @@ class IPDRV_API UTcpNetDriver : public UNetDriver
 	FString NewRebindToken();
 	FString LowLevelGetNetworkNumber();
 	void LowLevelDestroy();
+	UBOOL Exec( const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
+	UBOOL IsPrivate() { return Room && !ServerConnection; }
+	void LeaveRoom();
 
 	// UTcpNetDriver interface.
 	UBOOL InitBase( UBOOL Connect, FNetworkNotify* InNotify, FURL& URL, FString& Error );
@@ -103,5 +109,9 @@ class IPDRV_API UTcpNetDriver : public UNetDriver
 	UBOOL WebRtcConnect( FURL& ConnectURL, FString& Error );
 	void WebRtcTick();
 	void WebRtcDestroy();
+	void RoomListen();
+	UBOOL RoomConnect( FURL& ConnectURL, FString& Error );
+	void RoomTick();
+	void RoomDestroy();
 };
 

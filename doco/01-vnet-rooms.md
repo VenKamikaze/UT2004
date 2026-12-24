@@ -3,7 +3,7 @@
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Not started. Who hosts the relay is still open; it is not needed before step 3.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Steps 1, 3 and 4 not started. Who hosts the relay is still open; it is not needed before step 3.
 
 ## Summary
 
@@ -105,12 +105,12 @@ So **one process-wide session owns the vnet context**, as the static `HostSocket
 
 - The driver opens a vnet **port** on it: 7777 for a host, an ephemeral one for a client. The driver closes the port and never the room.
 - A client that follows a map change briefly has two drivers. Each has its own port, so the server sees a new connection, as over UDP.
-- The session leaves the room when no driver has used it for two minutes, when the player hosts or joins something else, or at exit.
+- The session leaves the room when the player goes back to the menu, at exit, and otherwise when no driver has used it for two minutes. After a switch straight from one room to another game it is therefore held for up to two minutes more.
 - The host sends an empty datagram to its own address every few minutes. The relay closes a room without data after 30 minutes, which would otherwise end a room still waiting for its first player.
 
 ### 3. Loading must not lose the room
 
-A native member that sends nothing for 15 s is dropped by the relay, and a large map can take longer to load on a slow device. **Native builds therefore run the context on a small thread of its own**, with a locked queue in each direction. libdatachannel's callbacks work the same way today. A vnet context may only be used by one thread, so nothing else touches it.
+A native member that sends nothing for 15 s is dropped by the relay, and a large map can take longer to load on a slow device. **Native builds therefore pump the context from a small thread of its own** every 20 ms. The game thread sends and receives directly. A vnet context may only be used by one thread at a time, so one lock covers every call except the one that creates it, which may wait for DNS.
 
 The web build has no threads and does not need one: the browser keeps the connection alive while the game loads. It polls from the game loop and from vnet's wake callback. That callback may run while the game is suspended in a file read, so it may only call `vnet_poll()`, never engine code.
 
@@ -118,8 +118,8 @@ The web build has no threads and does not need one: the browser keeps the connec
 
 `RemoteAddr` is an IPv4 address used for matching, limits and bans. Virtual addresses must not be put there as they are: `10.0.0.3` could also be a real player on the LAN, and per-address limits count all transports together.
 
-- Use a stand-in in `240.0.0.0/4`, as IPv6 players already get, and log the virtual address beside it.
-- **IP bans are useless in a room.** The next member may get the same address. Bans by player id work and are the default (`bBanByID=True`). For room players a ban must always go by id, or it would be saved against whoever holds that number later.
+- Use a stand-in in `0.0.0.0/8`, `0.<two bytes from the code>.<member>`, and log the member number beside it. It is a range of its own, so that scripts can tell room players from the IPv6 players in `240.0.0.0/4`, whose bans by address are fine.
+- **IP bans are useless in a room.** The next member may get the same address. For room players a ban must always go by id, or it would be saved against whoever holds that number later. This fork's own ban script (`XAdminFix/Classes/BanList.uc`) adds the address beside the id for everyone, so it leaves the address out for this range. **Players without a CD key share one id, which is never banned, so in a room they can only be kicked.**
 
 ### 5. Send rate
 
@@ -127,7 +127,7 @@ The server raises each player's rate to at least 250 kB/s in play and 500 kB/s w
 
 Add a rate cap to the connection, applied in `UNetConnection::Tick()`, and set it from `RoomClientRate` in the ini. Suggested start: 60 kB/s in play, to be settled by the measurement in step 1.
 
-**Packets need a limit too.** A dedicated server is held to its tick rate, but a listen server has no such cap (`UGameEngine::GetMaxTickRate()` returns 0 for it), so a host at 144 frames/s can send up to 144 small packets/s to each player. A room connection should hold time-sensitive data back to about 60 flushes per second.
+**Packets need a limit too.** A dedicated server is held to its tick rate, but a listen server has no such cap (`UGameEngine::GetMaxTickRate()` returns 0 for it), so a host at 144 frames/s can send up to 144 small packets/s to each player. A room connection holds time-sensitive data back to 60 flushes per second. Only the host's side does: a client's frame rate is capped already, and holding its input back would only add delay.
 
 ### 6. Hosting and joining
 
@@ -154,8 +154,8 @@ The relay always comes from the ini or, on the web, from the page's own build. A
 
 | Event | What happens |
 |---|---|
-| A client loses its session | It joins again with the same code, gets a new address and sends its rebind token. `FindRebind()` moves the connection. The token is enough, as for WebRTC, because the relay fills in the sender |
-| The host loses its session | The room is gone for everyone. The host makes a new room and shows the new code; players have to join again |
+| A client loses its session | It joins again with the same code and gets a new address. Each client puts **eight random bytes of its own before every packet to the host**, and the host knows its players by those and never by address. So the first packet from the new address moves the connection, during login and downloads too. After 30 s of silence the engine logs in again by itself and tries for 15 s, as on the other transports |
+| The host loses its session | The host cannot return to its place, nobody ever gets it again. It makes a new room and shows the new code; players have to join again. The relay keeps the old room while a member is in it, so players see a timeout there and not "no such room" |
 | The relay restarts | As above |
 | A player leaves without saying so | The normal 30 s timeout. The relay does not announce departures |
 
@@ -178,6 +178,39 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 2. **Transport.** Session, connection class, thread, rate cap, `.room` names, ini settings. Join by console: `open <code>.room`.
 3. **Menus and web.** Host box, join field, `#room=` link, the code on screen.
 4. **Platforms.** Turn it on for each platform once it has been built and tried there.
+
+### Outcome of step 2
+
+`IpDrv/Src/Room.cpp` has the transport. It is off by default (`UT_VNET`), and builds without it only answer `.room` names with an error. How to use it is in the README under "Rooms".
+
+**Different from the design above when it was written** (the sections now say what was built)
+
+- A lock and a pump thread in place of two queues, so a packet does not wait for the other thread's next round.
+- Stand-in addresses in `0.0.0.0/8` in place of `240.0.0.0/4`, and a change to this fork's ban script.
+- **The player's own secret in each packet**, in place of the rebind token of the other transports. The relay gives the address of a player who dropped out to the next one who joins, within the 30 s in which the host still keeps the old connection. By address alone the newcomer could have taken over that player's session, admin rights included. The token also left a returning player stuck when a game packet arrived before it.
+- `?Room` also works on a dedicated server, without `Listen`.
+
+**Also decided on the way**
+
+- A room starts neither the WebRTC listener nor the server actors that announce a game (`MasterServerUplink`, `UdpGamespyUplink`). UDP still listens, as the engine stops when a driver cannot listen; a player who knows the host's address can join there.
+- `?Room` without a relay in the ini, or in a build without rooms, hosts an unlisted game and says so in the log.
+- The console command `ROOM` shows the code.
+
+**Known limits**
+
+- Someone who gets a dropped player's address still receives what the host sends to that player until the timeout. They cannot act as the player.
+- The login throttle counts wrong passwords by address, as for players behind one router. In a room the next member with that address can be locked out for up to ten minutes, and one person with several places in the room gets as many separate counts.
+- LAN and direct queries to the host's UDP port are answered as for any other server.
+
+**Tested** on Linux x64 with the full game content:
+
+- `Tests/Src/RoomTest.cpp`, with a small relay in the test: the code over a map change, a stalled game thread, a newcomer on a dropped player's address, a returning player, the rate and packet caps, bans, a relay restart, leaving, and no relay at all.
+- `Tools/RoomSmoke.py`, with a real relay, a dedicated server and the real game client: join by code, a map change and a client frozen until the relay dropped it while someone else took its address, at 3 to 9% loss and 20 to 60 ms each way. By hand with `--outage` also network cuts of 25 and 36 s (the player is back in the game) and 45 s (past the engine's limit, the player ends up in the menu). CTest runs it when `UT_VNET_RELAY` names a relay binary.
+- A server alone in its room for nine minutes, on a relay that closes idle rooms after 260 s.
+- All other tests, with `UT_VNET` on and off. The build with it off has no vnet symbols.
+- An independent review of the code; its findings are fixed or listed above.
+
+**Not tested:** the web build with rooms (the changed files compile with emsdk 7.0.0, nothing was linked or run), so also no browser as host or player, WebTransport, WebSocket or direct paths; Windows, macOS, Android, Switch and Xbox; more than one real player at a time; a relay on a real network; a full game with real players. Step 1's measurement is still to be done, so 60 kB/s stays a guess.
 
 ## Out of scope
 
@@ -213,7 +246,7 @@ That is roughly what `WebRtc.cpp` already does, so there is no strong case for i
 ## Tests
 
 - **Unit** (`Tests/Src`): room names (case, length, alphabet, `.room` never reaching DNS or the domain rules), URL parsing, stand-in addresses, bans by id for room players.
-- **Two drivers in one process** over vnet's loopback backend: connect, challenge and login, 5% loss with 80 ms delay, a map change that keeps the code, a rebind from a new address, the rate cap.
+- **The host in one process with a small relay in the test:** a map change that keeps the code, a player from a new address, the rate cap. Login with 5% loss and 80 ms delay is in the check with a real relay.
 - **Packing:** a compile-time or start-up check that the game and vnet agree on `sizeof(vnet_config)`.
 - **Against a real relay:** native host with a native client; a game thread stalled for 20 s keeps its room.
 - **Existing tests** pass unchanged, with `UT_VNET` on and off.

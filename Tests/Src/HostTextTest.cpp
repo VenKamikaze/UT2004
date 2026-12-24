@@ -36,6 +36,31 @@ TEST( HostText, UrlKeepsTheNameInLowercase )
 	EXPECT_EQ( 0, appStrcmp( *FURL( NULL, *Plain.String(), TRAVEL_Absolute ).Host, Name ) );
 }
 
+TEST( HostText, RoomIsSixSymbolsOfTheRelay )
+{
+	EXPECT_TRUE( HostTextRoomCode( TEXT("abcd23.Room") )==TEXT("ABCD23") );
+	EXPECT_EQ( 0, appStrcmp( *HostTextRoomCode( TEXT("abcd23.room") ), TEXT("ABCD23") ) );
+	EXPECT_EQ( 0, appStrcmp( *HostTextCanonical( TEXT("ABCD23.ROOM") ), TEXT("abcd23.room") ) );
+	// The relay leaves out what looks alike
+	for( const TCHAR* Name : { TEXT("abcdi2.room"), TEXT("abcdo2.room"), TEXT("abcd02.room"), TEXT("abcd12.room"), TEXT("abcd2.room"),
+		TEXT("abcd234.room"), TEXT("ab?d23.room"), TEXT("abcd23.rooms"), TEXT("abcd23"), TEXT(".room"), TEXT("") } )
+		EXPECT_FALSE( HostTextRoomCode( Name ).Len() ) << TCHAR_TO_ANSI(Name);
+	// A malformed one is still never looked up, and none is a domain
+	EXPECT_TRUE( HostTextRoomSuffix( TEXT("abcdi2.room") ) );
+	EXPECT_TRUE( HostTextRoomSuffix( TEXT("abcd23.room.") ) );
+	EXPECT_FALSE( HostTextRoomSuffix( TEXT("room") ) );
+	EXPECT_FALSE( HostTextDomain( TEXT("abcd23.room") ) );
+	EXPECT_TRUE( HostTextDomain( TEXT("abcd23.rooms") ) );
+
+	FURL URL( NULL, TEXT("ABCD23.room?Name=Player"), TRAVEL_Absolute );
+	EXPECT_TRUE( URL.Valid );
+	EXPECT_EQ( 0, appStrcmp( *URL.Host, TEXT("abcd23.room") ) );
+	EXPECT_EQ( FURL::DefaultPort, URL.Port );
+	// A map change of the server keeps the room
+	FURL Next( &URL, TEXT("DM-Rankin"), TRAVEL_Relative );
+	EXPECT_EQ( 0, appStrcmp( *Next.Host, TEXT("abcd23.room") ) );
+}
+
 // At 0.0.0.0 every such host was the same host, so travel to another one took the first one's details along
 TEST( HostText, TravelKeepsDetailsForTheSameNameOnly )
 {

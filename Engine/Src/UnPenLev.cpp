@@ -434,7 +434,7 @@ void UNetPendingLevel::Tick( FLOAT DeltaTime )
 	UBOOL GaveUp = GiveUpTime && NetDriver->ServerConnection->InPacketId==-1 && appSeconds() > GiveUpTime;
 	if( (NetDriver->ServerConnection->State==USOCK_Closed || GaveUp) && Error==TEXT("") )
 	{
-		Error = LocalizeError(TEXT("ConnectionFailed"),TEXT("Engine"));
+		Error = NetDriver->ConnectError.Len() ? NetDriver->ConnectError : FString(LocalizeError(TEXT("ConnectionFailed"),TEXT("Engine")));
 		return;
 	}
 
