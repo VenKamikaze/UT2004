@@ -1,0 +1,242 @@
+# 01: vnet as a transport for UT2004
+
+- **Repo:** `VenKamikaze/UT2004` (this fork)
+- **Branch:** to be created once the [decisions](#decisions-needed) are made
+- **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
+- **Status:** draft for review, 24 Dec 2026. Nothing is implemented.
+
+## Summary
+
+**The question:** can vnet replace the game's networking?
+
+**The answer:** it can carry the game, but it should not replace what is there. Add it as a **third transport, "rooms"**, beside UDP and the existing WebRTC layer.
+
+- UE2's network code fits vnet well. The packets are unreliable, at most 512 bytes, and leave through one function. No protocol change is needed.
+- The port **already has** direct WebRTC with a TURN fallback, and browsers can join a native server with no relay at all. vnet cannot do the last one. Removing the current layer would make many games slower and add relay traffic.
+- UDP has to stay in any case: it is what retail 3369 clients and servers speak.
+- What vnet adds is **independence and private games**: a six-letter code to share, one small relay you run yourself, and no need for `master.ut2004.dev`, its list of allowed origins, or its TURN server.
+
+If you do not need that independence, the honest recommendation is to do nothing here. The current layer is good.
+
+## What exists today
+
+Line numbers are for commit `d443c2b`.
+
+| Path | How it connects | Needs |
+|---|---|---|
+| Native to native, retail included | UDP to `ip:port` (`IpDrv/Src/TcpNetDriver.cpp`) | An open or forwarded port on the server |
+| Browser to native server | WebRTC straight to the server's port +2, from the port and certificate fingerprint in the listing (`IpDrv/Src/WebRtc.cpp`) | That port open. No relay and no signalling |
+| Anyone to a browser host, or to a native server whose WebRTC port is closed | WebRTC, with the offer and answer passed through the web master (`signal:<id>`) | The web master and STUN; TURN when no direct path works |
+
+- A native client tries UDP first and falls back to WebRTC after 5 s.
+- The web master is a separate project, `UT2004-web-master`. It is not in this repository, and a web search did not find its source.
+- A web build served from **your own domain** cannot list, host or join games through it unless its operator allows your origin (`README.md:27`).
+- A web link (`#join=`) is resolved through the public list (`linked()` in `Emscripten/index.html`), so an unlisted game cannot be shared by link.
+
+## Would vnet do the same job?
+
+| | Today | vnet 0.6.0 |
+|---|---|---|
+| Retail 3369 compatible | Yes (UDP) | No |
+| Browser to native server | Direct | **Through the relay** |
+| Browser to browser | Direct, else TURN | Direct, else the relay |
+| Native to native behind NAT | WebRTC: direct, else TURN | **Through the relay** |
+| Works where UDP is blocked | Browsers, by TURN over TLS | Browsers, by WebSocket. Native clients need UDP |
+| Third-party services | Web master, its STUN and TURN | Your relay; a STUN server if direct paths are on |
+| Private game by short code or web link | No | Yes |
+| Public server list, pings | Yes | No |
+| Server sees players' real addresses | Yes | **No**, only `10.0.0.N` |
+| Host comes back after a crash or page reload | Same id, by key | **No**, a new room and code |
+| Native dependencies | libdatachannel, OpenSSL or MbedTLS | None |
+
+## Options
+
+| | Verdict |
+|---|---|
+| **A. Replace everything** | No. Cuts off every retail client and server |
+| **B. Keep UDP, replace the WebRTC layer** | Not now. Removes about 1,900 lines and libdatachannel, but loses direct joins to native servers, the listing and real addresses. See [Before vnet could replace WebRTC](#before-vnet-could-replace-webrtc) |
+| **C. Add rooms as a third transport** | **Recommended.** Nothing existing changes, and it can be compiled out |
+| **D. Run your own web master and TURN** | Little or no game code (`WebMasterServer` is an ini setting) and keeps every feature. Worth asking upstream whether the source is available; if it is, compare it with C before starting |
+
+The rest of this brief is option C.
+
+## What was checked
+
+These were run for this brief, not taken from documentation.
+
+**The web toolchain.** The game needs emsdk 7.0.0; vnet pins 6.0.13. vnet at 0.6.0 was built with emsdk 7.0.0, `-fwasm-exceptions` and `-sJSPI`, as the game is, and warnings as errors. It compiled unchanged. vnet's Chromium tests then passed on that build: WebSocket, WebTransport, bursts, wake-ups and direct paths. Left out were the long idle test, the test against an older vnet, and Firefox.
+
+**Relay capacity.** One host and N clients in a room on one machine over UDP, sending at a UT2004-like rhythm. The packet counts and sizes are **assumptions**, not a capture of the game.
+
+| Clients | Host sends, per client | Host total | Delivered |
+|---|---|---|---|
+| *Default limits: 600 packets/s and 600 kB/s per member* | | | |
+| 7 | 60/s, 200 B | 420/s | 100% |
+| 15 | 60/s, 200 B | 900/s | **83%** |
+| 7 | 120/s, 500 B | 840/s | **89%** |
+| 15 | 40/s, 500 B (dedicated server at 20 ticks/s) | 600/s | 100% |
+| *Limits raised to 20,000 packets/s and 20 MB/s* | | | |
+| 15 | 120/s, 500 B | 1,800/s, 945 kB/s | 100% |
+| 31 | 120/s, 500 B | 3,720/s, 1,953 kB/s | 100% |
+
+Every client also sent 90 packets/s (the client frame rate cap), all delivered. So the default limits do not fit a listen server, and raising them is enough.
+
+**Struct packing.** The game compiles with `/Zp4` on Windows. With 4-byte packing on x64, `vnet_config` is 196 bytes instead of 216, so the library would read garbage. The include must be wrapped in `#pragma pack(push, 8)`, as `WebRtc.cpp` already does for libdatachannel.
+
+**Not checked:** the game was not built or run. vnet has not been built with MSVC (its CI uses MinGW), or for Android, UWP or the Switch.
+
+## Design
+
+### 1. Where it plugs in
+
+Follow the WebRTC layer, which is already a second transport inside `UTcpNetDriver`:
+
+- **`URoomConnection : UTcpipConnection`**, like `UWebRtcConnection`. It overrides `LowLevelSend()` to call `vnet_sendto()`. `MaxPacket` stays 512, because both ends use it to read bunch headers.
+- **New files** `IpDrv/Src/Room.cpp` and `Room.h`. `UTcpNetDriver` gets `RoomListen()`, `RoomConnect()`, `RoomTick()` and `RoomDestroy()`, called beside their `WebRtc*` counterparts.
+- **Incoming** datagrams go to `ReceivedRawPacket()`. A new source address asks `NotifyAcceptingConnection()` first, as `WebRtcAccept()` does.
+- **No new `NetworkDevice` class.** The uplink and other code cast to `UTcpNetDriver`.
+- A CMake option `UT_VNET` (off by default at first) fetches vnet at a fixed commit.
+
+### 2. The room outlives the level
+
+A map change deletes the net driver and creates another (`Engine/Src/UnGame.cpp:2327`, `Engine/Src/UnLevel.cpp:947`). A room tied to the driver would die at every map change and the code with it.
+
+So **one process-wide session owns the vnet context**, as the static `HostSocket` does for the web master:
+
+- The driver opens a vnet **port** on it: 7777 for a host, an ephemeral one for a client. The driver closes the port and never the room.
+- A client that follows a map change briefly has two drivers. Each has its own port, so the server sees a new connection, as over UDP.
+- The session leaves the room when no driver has used it for two minutes, when the player hosts or joins something else, or at exit.
+- The host sends an empty datagram to its own address every few minutes. The relay closes a room without data after 30 minutes, which would otherwise end a room still waiting for its first player.
+
+### 3. Loading must not lose the room
+
+A native member that sends nothing for 15 s is dropped by the relay, and a large map can take longer to load on a slow device. **Native builds therefore run the context on a small thread of its own**, with a locked queue in each direction. libdatachannel's callbacks work the same way today. A vnet context may only be used by one thread, so nothing else touches it.
+
+The web build has no threads and does not need one: the browser keeps the connection alive while the game loads. It polls from the game loop and from vnet's wake callback. That callback may run while the game is suspended in a file read, so it may only call `vnet_poll()`, never engine code.
+
+### 4. Addresses and bans
+
+`RemoteAddr` is an IPv4 address used for matching, limits and bans. Virtual addresses must not be put there as they are: `10.0.0.3` could also be a real player on the LAN, and per-address limits count all transports together.
+
+- Use a stand-in in `240.0.0.0/4`, as IPv6 players already get, and log the virtual address beside it.
+- **IP bans are useless in a room.** The next member may get the same address. Bans by player id work and are the default (`bBanByID=True`). For room players a ban must always go by id, or it would be saved against whoever holds that number later.
+
+### 5. Send rate
+
+The server raises each player's rate to at least 250 kB/s in play and 500 kB/s while downloading (`MinClientRate`, `MinDownloadRate`). One package download would use most of the relay's default 600 kB/s, and the relay drops what is over.
+
+Add a rate cap to the connection, applied in `UNetConnection::Tick()`, and set it from `RoomClientRate` in the ini. Suggested start: 60 kB/s in play, to be settled by the measurement in step 1.
+
+**Packets need a limit too.** A dedicated server is held to its tick rate, but a listen server has no such cap (`UGameEngine::GetMaxTickRate()` returns 0 for it), so a host at 144 frames/s can send up to 144 small packets/s to each player. A room connection should hold time-sensitive data back to about 60 flushes per second.
+
+### 6. Hosting and joining
+
+- **Host:** `?Listen?Room` in the URL, set by a "Private room" box on the host page. The code is shown on screen, in the log, and as a link on the web.
+- **Join:** the host name `<code>.room`, handled in `Engine/Inc/HostText.h` like `<id>.signal`. It is never looked up in DNS and never tried over UDP. A menu field accepts the bare code.
+- **Web link:** `#room=<code>`. `linked()` must check it against the relay's alphabet, because it becomes part of the game's command line.
+- **A room is not listed.** It is not sent to the masters or the web master.
+- **Password:** codes are not secret (30 bits, and the relay limits guesses). The existing game password still applies.
+
+```ini
+[IpDrv.TcpNetDriver]
+RoomRelay=wss://relay.example.org/vnet
+RoomRelayWt=https://relay.example.org/vnet
+RoomRelayUdp=relay.example.org:7777
+RoomDirect=True
+RoomClientRate=60000
+```
+
+With no relay set, the menu entries are hidden.
+
+### 7. When something drops
+
+| Event | What happens |
+|---|---|
+| A client loses its session | It joins again with the same code, gets a new address and sends its rebind token. `FindRebind()` moves the connection. The token is enough, as for WebRTC, because the relay fills in the sender |
+| The host loses its session | The room is gone for everyone. The host makes a new room and shows the new code; players have to join again |
+| The relay restarts | As above |
+| A player leaves without saying so | The normal 30 s timeout. The relay does not announce departures |
+
+### 8. The relay
+
+One server with a public address, a domain and a certificate, for TCP 443 and UDP. Suggested flags for games of up to 32:
+
+```bash
+vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.example.org
+```
+
+- The limits apply to every member, not only to hosts, so raising them also raises what one abusive client may send. A separate limit for the room's creator belongs in vnet (see below).
+- **Traffic:** a full 15-client game at the assumed 60 kB/s cap is up to 0.9 MB/s in and as much out, about 3 GB of each per hour, if nothing goes direct. Real use should be far lower; step 1 measures it.
+- WebTransport also needs `-wt` with a certificate, and the WebSocket port a TLS proxy; vnet's `relay/README.md` has both.
+- Set `-origins`, or any website can use the relay.
+
+## Steps
+
+1. **Measure.** Log packets and bytes per second for a listen server with 4 and 8 players and bots on the current transport. Settle the rate cap and the relay flags. *Stop here if the traffic makes a relay unattractive.*
+2. **Transport.** Session, connection class, thread, rate cap, `.room` names, ini settings. Join by console: `open <code>.room`.
+3. **Menus and web.** Host box, join field, `#room=` link, the code on screen.
+4. **Platforms.** Turn it on for each platform once it has been built and tried there.
+
+## Out of scope
+
+- Removing or changing the UDP or WebRTC paths.
+- Listing rooms or showing them in the server browser.
+- Retail clients in rooms.
+- Moving the host role to another player.
+
+## Changes in vnet
+
+**Needed for this brief**
+
+- The tag `v0.6.0`, or a fixed commit.
+- An MSVC build in vnet's CI, as the Windows release of the game uses MSVC.
+
+**Useful, each its own vnet brief**
+
+- A higher rate limit for the room's creator only.
+- A host that can take its room back after a drop, by a secret.
+- Join and leave notices.
+
+### Before vnet could replace WebRTC
+
+Option B becomes reasonable only when vnet has all of these:
+
+1. WebRTC in native builds. That brings back a library such as libdatachannel, so the dependency saving shrinks.
+2. A listening mode that browsers can reach without signalling.
+3. The real address of each member, told to the host. That changes what players reveal to each other and needs its own decision.
+4. A way to look up and query rooms.
+
+That is roughly what `WebRtc.cpp` already does, so there is no strong case for it at the moment.
+
+## Tests
+
+- **Unit** (`Tests/Src`): room names (case, length, alphabet, `.room` never reaching DNS or the domain rules), URL parsing, stand-in addresses, bans by id for room players.
+- **Two drivers in one process** over vnet's loopback backend: connect, challenge and login, 5% loss with 80 ms delay, a map change that keeps the code, a rebind from a new address, the rate cap.
+- **Packing:** a compile-time or start-up check that the game and vnet agree on `sizeof(vnet_config)`.
+- **Against a real relay:** native host with a native client; a game thread stalled for 20 s keeps its room.
+- **Existing tests** pass unchanged, with `UT_VNET` on and off.
+- **By hand** (needs the game content): web host with web and native clients, native host with a web client, a one-hour game over several maps, one player on a mobile network.
+
+## Acceptance criteria
+
+- With `UT_VNET=OFF` the build has no trace of vnet. With it on and no relay set, the game behaves as before.
+- A native and a web player join a web-hosted game by code, with the web master unreachable.
+- The code still works after three map changes and after 45 minutes with nobody in the room.
+- An 8-player game shows no frames dropped by the relay's rate limit (`rate_limited` in its `/stats`).
+- UDP, retail and WebRTC joins work as before.
+
+## Risks
+
+- **Slower than today for native hosts.** Every packet takes the detour through the relay. Put the relay near the players.
+- **WebSocket fallback.** Where neither WebTransport nor a direct path works, packets travel over TCP and one loss delays everything behind it. Playable at low loss, poor on bad Wi-Fi.
+- **Another transport to maintain,** in code that changes upstream. Keeping it in its own files limits conflicts.
+- **Safari is untested** in vnet; the game's web page does not list it as supported either.
+
+## Decisions needed
+
+1. **What is the goal?** Independence from the web master and private games: option C. Less code or better latency: do nothing. *Recommendation: C, after asking upstream about D.*
+2. **Who runs the relay, and where?** It needs a public server and a domain.
+3. **Room size.** One cap for the whole relay. *Recommendation: 33, for 32 players and the host.*
+4. **Direct paths between browsers on by default?** Players in the room can then learn each other's addresses; today's WebRTC joins already show them to the host. *Recommendation: on, with a menu setting.*
+5. **May a link name a relay?** Then anyone could make a page connect to any server. *Recommendation: no. The relay comes from the ini or the page.*
+6. **This fork only, or upstream too?** Upstream wants an issue before any new feature, wants AI use disclosed, and does not accept AI co-author trailers or AI-written pull request text (`CONTRIBUTING.md`). Commits made with those trailers would have to be redone. *Recommendation: fork first.*
