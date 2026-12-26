@@ -3,7 +3,7 @@
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Steps 1 and 4 not started. Who hosts the relay is still open; players cannot use rooms before that.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 not started. Who hosts the relay is still open; players cannot use rooms before that.
 
 ## Summary
 
@@ -79,7 +79,7 @@ These were run for this brief, not taken from documentation.
 | 15 | 120/s, 500 B | 1,800/s, 945 kB/s | 100% |
 | 31 | 120/s, 500 B | 3,720/s, 1,953 kB/s | 100% |
 
-Every client also sent 90 packets/s (the client frame rate cap), all delivered. So the default limits do not fit a listen server, and raising them is enough.
+Every client also sent 90 packets/s (the client frame rate cap), all delivered. So the default limits do not fit a listen server, and raising them is enough. The real game sends less than assumed here, see [Outcome of step 1](#outcome-of-step-1).
 
 **Struct packing.** The game compiles with `/Zp4` on Windows. With 4-byte packing on x64, `vnet_config` is 196 bytes instead of 216, so the library would read garbage. The include must be wrapped in `#pragma pack(push, 8)`, as `WebRtc.cpp` already does for libdatachannel.
 
@@ -125,9 +125,9 @@ The web build has no threads and does not need one: the browser keeps the connec
 
 The server raises each player's rate to at least 250 kB/s in play and 500 kB/s while downloading (`MinClientRate`, `MinDownloadRate`). One package download would use most of the relay's default 600 kB/s, and the relay drops what is over.
 
-Add a rate cap to the connection, applied in `UNetConnection::Tick()`, and set it from `RoomClientRate` in the ini. Suggested start: 60 kB/s in play, to be settled by the measurement in step 1.
+Add a rate cap to the connection, applied in `UNetConnection::Tick()`, and set it from `RoomClientRate` in the ini. It is 60 kB/s, which the measurement in step 1 confirmed: the busiest second of any player was 47 kB.
 
-**Packets need a limit too.** A dedicated server is held to its tick rate, but a listen server has no such cap (`UGameEngine::GetMaxTickRate()` returns 0 for it), so a host at 144 frames/s can send up to 144 small packets/s to each player. A room connection holds time-sensitive data back to 60 flushes per second. Only the host's side does: a client's frame rate is capped already, and holding its input back would only add delay.
+**Packets need a limit too.** A dedicated server is held to its tick rate, but a listen server has no such cap (`UGameEngine::GetMaxTickRate()` returns 0 for it), so a host at 144 frames/s can send up to 144 small packets/s to each player. A room connection holds time-sensitive data back to 60 flushes per second. Full packets go out besides, so a busy player gets a little more, 72/s on average for the busiest one measured. Only the host's side does: a client's frame rate is capped already, and holding its input back would only add delay.
 
 ### 6. Hosting and joining
 
@@ -164,11 +164,12 @@ The relay always comes from the ini or, on the web, from the page's own build. A
 One server with a public address, a domain and a certificate, for TCP 443 and UDP. Suggested flags for games of up to 32:
 
 ```bash
-vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.example.org
+vnet-relay -max-members 33 -client-pps 4000 -client-bps 2500000 -origins play.example.org
 ```
 
 - The limits apply to every member, not only to hosts, so raising them also raises what one abusive client may send. A separate limit for the room's creator belongs in vnet (see below).
-- **Traffic:** a full 15-client game at the assumed 60 kB/s cap is up to 0.9 MB/s in and as much out, about 3 GB of each per hour, if nothing goes direct. Real use should be far lower; step 1 measures it.
+- These limits hold 32 players at the full 60 kB/s cap, about 1.9 MB/s and at most some 3,800 packets/s from the host. The default limits (600 packets/s) are enough for about 8 players; with 12 the relay dropped 13% of what the host sent.
+- **Traffic:** with 8 players 0.4 to 0.9 GB in and as much out per hour of play, if nothing goes direct. The host uploads 0.6 to 1.7 Mbit/s on average and 3 at peaks. The relay itself used 0.04 of a core and 8 MB of memory for it.
 - WebTransport also needs `-wt` with a certificate, and the WebSocket port a TLS proxy; vnet's `relay/README.md` has both.
 - Set `-origins`, or any website can use the relay.
 
@@ -179,6 +180,32 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 3. **Menus and web.** Host box, join field, `#room=` link, the code on screen.
 4. **Platforms.** Turn it on for each platform once it has been built and tried there.
 5. **Room list.** Optional, once vnet has its brief 17 (`doco/17-room-list.md` there): a box on the host page, off by default, that puts the room on the relay's public page, with a line of text the host types.
+
+### Outcome of step 1
+
+**The traffic is low enough for a relay.** A listen server with scripted players who run, aim and shoot, and with bots, on Linux x64 with every program on one machine. Bytes include the IP and UDP headers, each run is 45 to 50 s.
+
+| Players (+ host and bots) | Map | Host fps | Path | To one player, average | Busiest second of a player | Host sends in all |
+|---|---|---|---|---|---|---|
+| 4 (8 in the game) | DM-Rankin | 60 | UDP | 58/s, 5.2 kB/s | 7.6 kB | 21 kB/s |
+| 4 (8) | DM-Rankin | 60 | room | 59/s, 5.8 kB/s | 8.6 kB | 27 kB/s |
+| 8 (16) | DM-Rankin | 60 | UDP | 59/s, 8.2 kB/s | 11 kB | 66 kB/s |
+| 8 (16) | DM-Rankin | 60 | room | 59/s, 8.8 kB/s | 11 kB | 78 kB/s |
+| 8 (16) | DM-TokaraForest | 60 | room | 59/s, 12 kB/s | 14 kB | 104 kB/s |
+| 8 (16) | ONS-RedPlanet | 60 | UDP | 60/s, 12 kB/s | 17 kB | 96 kB/s |
+| 8 (16) | ONS-RedPlanet | 60 | room | 59 to 60/s, 11 to 13 kB/s | 17 to 22 kB | 97 to 114 kB/s |
+| 8 (16) | ONS-RedPlanet | 144 | UDP | **140/s**, 21 kB/s | 35 kB | 167 kB/s |
+| 8 (16) | ONS-RedPlanet | 144 | room | 61 to 71/s, 18 to 25 kB/s | 37 to 47 kB | 154 to 210 kB/s |
+
+Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a player gets up to 55 kB in a second.
+
+**Settled by it**
+
+- `RoomClientRate` stays at 60,000. A test with 15,000 also held the players' traffic to that.
+- The packet limit of room connections is needed: without it a 144 fps host sends more than twice the packets.
+- The relay flags in section 8. They were lower in the test, 3,000 packets/s, and nothing was dropped in the heaviest game or in an artificial room of 32 clients at 1.9 MB/s.
+
+**Limits of the measurement:** the scripted players do not drive vehicles (the bots may) and hardly fought on ONS-RedPlanet, so a real vehicle battle can be heavier. The cap covers that, at the price of less frequent updates. No game had more than 12 joined players. No voice chat and no package downloads, which the cap also holds to 60 kB/s: 10 MB take almost three minutes. The same setup varies by about a third between runs.
 
 ### Outcome of step 2
 
@@ -211,7 +238,7 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 - All other tests, with `UT_VNET` on and off. The build with it off has no vnet symbols.
 - An independent review of the code; its findings are fixed or listed above.
 
-**Not tested in step 2:** the web build with rooms (step 3 did that); Windows, macOS, Android, Switch and Xbox; more than one real player at a time; a relay on a real network; a full game with real players. Step 1's measurement is still to be done, so 60 kB/s stays a guess.
+**Not tested in step 2:** the web build with rooms (step 3 did that); Windows, macOS, Android, Switch and Xbox; more than one real player at a time; a relay on a real network; a full game with real players. Step 1's measurement came later.
 
 ### Outcome of step 3
 

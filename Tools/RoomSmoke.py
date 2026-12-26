@@ -176,7 +176,7 @@ def main():
     write_ini(client_ini, link.port)
     # A member is dropped sooner than after the usual 15 seconds, which the freeze below has to outlast
     Process("relay", [args.relay, "-v", "-udp", f"127.0.0.1:{udp}", "-http", "", "-stats", f"127.0.0.1:{stats}", "-max-members", "33",
-                      "-client-pps", "5000", "-client-bps", "4000000", "-session-timeout", "4s", "-keepalive", "1s"])
+                      "-client-pps", "4000", "-client-bps", "2500000", "-session-timeout", "4s", "-keepalive", "1s"])
     host = Process("host", [args.ucc, "server", "DM-Rankin?game=XGame.xDeathMatch?MinPlayers=4?GoalScore=1?QuickStart=true?Room",
                             "-INI=" + host_ini, "-USERINI=SmokeUser.ini", "-nohomedir", "-multihome=127.0.0.1", f"-PORT={free_port(socket.SOCK_DGRAM)}"],
                    {"VNET_IMPAIR": args.impair + ",seed=1"})

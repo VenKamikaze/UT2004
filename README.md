@@ -105,7 +105,7 @@ A server with a domain name can set `ServerDomain=play.example.com` in `[IpDrv.M
 
 A room is a private game that players join by a six-letter code. All of its packets go through a [vnet](https://github.com/VenKamikaze/vnet) relay that you run, so neither the host nor the players forward a port, and no server list is involved. Releases do not have it: configure your own build with `-DUT_VNET=ON`.
 
-1. Start the relay, `vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000`, on a server that everyone reaches on UDP port 7777. Browsers need it on HTTPS as well, see its README.
+1. Start the relay, `vnet-relay -max-members 33 -client-pps 4000 -client-bps 2500000`, on a server that everyone reaches on UDP port 7777. Browsers need it on HTTPS as well, see its README.
 2. Tell the game about the relay, on the host and for each player. The menus only show rooms once this is done.
    - In `UT2004.ini` under `[IpDrv.TcpNetDriver]`: `RoomRelayUdp=<server>:7777`.
    - Or in the build, for players who set nothing: `-DUT_ROOM_RELAY_UDP=<server>:7777`, and for the web version `-DUT_ROOM_RELAY=wss://<server>/vnet` and optionally `-DUT_ROOM_RELAY_WT=https://<server>/vnet`.
