@@ -3,7 +3,7 @@
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Steps 1, 3 and 4 not started. Who hosts the relay is still open; it is not needed before step 3.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Steps 1 and 4 not started. Who hosts the relay is still open; players cannot use rooms before that.
 
 ## Summary
 
@@ -178,6 +178,7 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 2. **Transport.** Session, connection class, thread, rate cap, `.room` names, ini settings. Join by console: `open <code>.room`.
 3. **Menus and web.** Host box, join field, `#room=` link, the code on screen.
 4. **Platforms.** Turn it on for each platform once it has been built and tried there.
+5. **Room list.** Optional, once vnet has its brief 17 (`doco/17-room-list.md` there): a box on the host page, off by default, that puts the room on the relay's public page, with a line of text the host types.
 
 ### Outcome of step 2
 
@@ -210,7 +211,30 @@ vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000 -origins play.ex
 - All other tests, with `UT_VNET` on and off. The build with it off has no vnet symbols.
 - An independent review of the code; its findings are fixed or listed above.
 
-**Not tested:** the web build with rooms (the changed files compile with emsdk 7.0.0, nothing was linked or run), so also no browser as host or player, WebTransport, WebSocket or direct paths; Windows, macOS, Android, Switch and Xbox; more than one real player at a time; a relay on a real network; a full game with real players. Step 1's measurement is still to be done, so 60 kB/s stays a guess.
+**Not tested in step 2:** the web build with rooms (step 3 did that); Windows, macOS, Android, Switch and Xbox; more than one real player at a time; a relay on a real network; a full game with real players. Step 1's measurement is still to be done, so 60 kB/s stays a guess.
+
+### Outcome of step 3
+
+- **Host:** a "Private Room" box in the footer of the Host Game page, remembered for the next game. It adds `?Room` for a listen and a dedicated server.
+- **Join:** a "Join Room" button in the footer of the server browser. Its dialog takes the code in either case, `<code>.room` or a whole link.
+- **The code** shows at the top of the screen for 20 s, and with the menu and the scoreboard, for the host and the players. A room with a problem says so there all the time ("The relay does not answer, trying again"). The engine draws it (`DrawRoomStatus` in `UnRender.cpp`), as the menus and HUDs in a game are retail scripts that have to stay unchanged.
+- **Web:** `#room=<code>` joins, checked against the relay's alphabet. While hosting or playing in a room the address is that link.
+- **Direct connections:** a box on both pages, only in browsers. It counts from the next map or join on.
+- **Relay of a build:** `UT_ROOM_RELAY`, `UT_ROOM_RELAY_WT` and `UT_ROOM_RELAY_UDP` in CMake, for players with none in their ini. The ini of a player who has the game already keeps its empty lines, so a default in `Default.ini` would not have reached them.
+- **For the menus:** console commands `ROOM AVAILABLE`, `ROOM CODE` and `ROOM DIRECT [0|1]`. A server's script gets no answer from them and cannot change the setting.
+
+**Known limits**
+
+- A host who reloads the page has ended the game, and the link in the address then answers "There is no room with this code".
+- The host page's boxes also show for a dedicated server in the web version, whose code is in the log on the page.
+
+**Tested**
+
+- The real menus on Linux x64: hosting, a wrong code, joining by a pasted link, and no room entries without a relay.
+- **The full web build** (emsdk 7.0.0) in Chromium 158 with a local relay: hosting from the menu, a second tab joining by the link, both direct (the relay's packet count stood still while they played), the box for direct connections, a relay that came back while the host waited, an invalid code and one that no room has. A desktop client joined the same browser's game.
+- `Room.MenuCommands` and the additions to `Room.HostsAGame` in `RoomTest.cpp`.
+
+**Not tested:** Firefox and Safari; WebTransport; a dedicated server in a browser tab with a room; two machines or a real network; a room with a game password from the menus. The other platforms are step 4.
 
 ## Out of scope
 

@@ -188,8 +188,8 @@ def main():
     host.wait_for(r"Join succeeded", 60)
     print("joined", flush=True)
 
-    # One kill ends the match and the server goes to its next map
-    host.wait_for(r"Server switch level", 60)
+    # One kill ends the match and the server goes to its next map. The bots take over a minute for it now and then.
+    host.wait_for(r"Server switch level", 180)
     again = host.wait_for(r"players join with open (\w{6}\.room)", 40)[1]
     if again != code:
         fail(f"the map change made another room, {again} after {code}")

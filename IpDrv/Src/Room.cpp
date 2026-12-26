@@ -349,11 +349,52 @@ void RoomLeaveIdle()
 	unguard;
 }
 
+// The relay a build was made for, for players who have none in their ini. On the web that is the page's own.
+#ifndef UT_ROOM_RELAY
+#define UT_ROOM_RELAY ""
+#endif
+#ifndef UT_ROOM_RELAY_WT
+#define UT_ROOM_RELAY_WT ""
+#endif
+#ifndef UT_ROOM_RELAY_UDP
+#define UT_ROOM_RELAY_UDP ""
+#endif
+
+// The relay setting this platform cannot do without
+#if __EMSCRIPTEN__
+#define ROOM_RELAY_KEY TEXT("RoomRelay")
+#else
+#define ROOM_RELAY_KEY TEXT("RoomRelayUdp")
+#endif
+
 static FString RoomSetting( const TCHAR* Key )
 {
+	static const struct { const TCHAR* Key; const char* Value; } Built[] =
+	{
+		{ TEXT("RoomRelay"), UT_ROOM_RELAY }, { TEXT("RoomRelayWt"), UT_ROOM_RELAY_WT }, { TEXT("RoomRelayUdp"), UT_ROOM_RELAY_UDP },
+	};
+	// All of one relay, a player's own may lack what the build's has
 	FString Value;
-	GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Key, Value );
+	UBOOL Own = 0;
+	for( INT i=0; i<ARRAY_COUNT(Built); i++ )
+	{
+		GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Built[i].Key, Value );
+		Own |= Value.Len()>0;
+	}
+	if( Own )
+		GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Key, Value );
+	else
+		for( INT i=0; i<ARRAY_COUNT(Built); i++ )
+			if( !appStricmp( Key, Built[i].Key ) )
+				Value = ANSI_TO_TCHAR(Built[i].Value);
 	return Value;
+}
+
+static UBOOL RoomDirect()
+{
+	UBOOL Direct = 1;
+	GConfig->GetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomDirect"), Direct );
+	return Direct;
 }
 
 // The session of a room, a new one unless a driver before this one left it, with a port opened on it. A Port of 0 picks
@@ -361,19 +402,12 @@ static FString RoomSetting( const TCHAR* Key )
 static FRoomPort* OpenRoom( bool Host, const FString& Code, INT Port, FString& Error )
 {
 	std::string Relay = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelay") )), RelayWt = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelayWt") )), RelayUdp = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelayUdp") ));
-#if __EMSCRIPTEN__
-	const TCHAR* Needed = TEXT("RoomRelay");
-	if( Relay.empty() )
-#else
-	const TCHAR* Needed = TEXT("RoomRelayUdp");
-	if( RelayUdp.empty() )
-#endif
+	if( !RoomSetting( ROOM_RELAY_KEY ).Len() )
 	{
-		Error = FString::Printf( TEXT("No relay is set for rooms, that is %s in [IpDrv.TcpNetDriver]"), Needed );
+		Error = FString::Printf( TEXT("No relay is set for rooms, that is %s in [IpDrv.TcpNetDriver]"), ROOM_RELAY_KEY );
 		return NULL;
 	}
-	UBOOL Direct = 1;
-	GConfig->GetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomDirect"), Direct );
+	UBOOL Direct = RoomDirect();
 
 	if( !Port )
 	{
@@ -751,26 +785,79 @@ void UTcpNetDriver::LeaveRoom()
 	RoomLeaveIdle();
 }
 
-UBOOL UTcpNetDriver::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
+FString UTcpNetDriver::RoomCode()
 {
-	guard(UTcpNetDriver::Exec);
-	if( Room && ParseCommand( &Cmd, TEXT("ROOM") ) )
+	if( !Room || !Room->Session )
+		return FString();
+	std::lock_guard<std::mutex> Guard( Room->Session->Lock );
+	return Room->Session->State==ROOM_Ready ? FString( Room->Session->Code.c_str() ) : FString();
+}
+
+FString UTcpNetDriver::RoomStatus()
+{
+	if( !Room )
+		return FString();
+	if( !Room->Session )
+		return TEXT("Room: no relay is set, so nobody can join");
+	std::lock_guard<std::mutex> Guard( Room->Session->Lock );
+	FRoomSession& S = *Room->Session;
+	if( S.State==ROOM_Ready )
+		return FString::Printf( TEXT("Room code: %s"), *FString(S.Code.c_str()) );
+	if( !S.Error )
+		return TEXT("Room: connecting to the relay");
+	return FString::Printf( TEXT("Room: %s%s"), *RoomErrorText( S.Error ), S.State==ROOM_Lost ? TEXT(", trying again") : TEXT("") );
+}
+
+// ROOM says how the room is doing. The menus use the rest, also in the menu, where Driver is null:
+// ROOM AVAILABLE and ROOM CODE answer with nothing for no, ROOM DIRECT [0|1] with nothing where there are no direct paths.
+static UBOOL RoomExec( UNetDriver* Driver, const TCHAR* Cmd, FOutputDevice& Ar )
+{
+	guard(RoomExec);
+	if( ParseCommand( &Cmd, TEXT("ROOM") ) )
 	{
-		if( Room->Session )
+		if( ParseCommand( &Cmd, TEXT("AVAILABLE") ) )
 		{
-			std::lock_guard<std::mutex> Guard( Room->Session->Lock );
-			FString Code = Room->Session->Code.c_str();
-			if( Room->Session->State==ROOM_Ready )
-				Ar.Logf( TEXT("Room %s, players join with open %s.room"), *Code, *Code.Locs() );
-			else
-				Ar.Logf( TEXT("Room: %s"), Room->Session->Error ? *RoomErrorText( Room->Session->Error ) : TEXT("connecting to the relay") );
+			if( RoomSetting( ROOM_RELAY_KEY ).Len() )
+				Ar.Log( TEXT("1") );
+		}
+		else if( ParseCommand( &Cmd, TEXT("CODE") ) )
+		{
+			FString Code = Driver ? Driver->RoomCode() : FString();
+			if( Code.Len() )
+				Ar.Log( *Code );
+		}
+		else if( ParseCommand( &Cmd, TEXT("DIRECT") ) )
+		{
+#if __EMSCRIPTEN__
+			while( appIsSpace(*Cmd) )
+				Cmd++;
+			if( *Cmd )
+			{
+				GConfig->SetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomDirect"), appAtoi( Cmd )!=0 );
+				GConfig->Flush( 0 );
+			}
+			Ar.Log( RoomDirect() ? TEXT("1") : TEXT("0") );
+#endif
 		}
 		else
-			Ar.Logf( TEXT("No relay is set for rooms") );
+		{
+			FString Status = Driver ? Driver->RoomStatus() : FString();
+			Ar.Log( Status.Len() ? *Status : TEXT("Not in a room") );
+		}
 		return 1;
 	}
-	return Super::Exec( Cmd, Ar );
+	return 0;
 	unguard;
+}
+
+UBOOL UTcpNetDriver::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
+{
+	return RoomExec( this, Cmd, Ar ) || Super::Exec( Cmd, Ar );
+}
+
+void RoomInit()
+{
+	GRoomExec = RoomExec;
 }
 
 #else
@@ -780,6 +867,7 @@ URoomConnection::URoomConnection( UNetDriver* InDriver, INT InMember, INT InPort
 {}
 void URoomConnection::LowLevelSend( void* Data, INT Count ) {}
 void RoomLeaveIdle() {}
+void RoomInit() {}
 struct FRoomPort {};
 // The player asked for a private game, so it is still not listed
 void UTcpNetDriver::RoomListen()
@@ -799,6 +887,8 @@ void UTcpNetDriver::RoomDestroy()
 	Room = NULL;
 }
 void UTcpNetDriver::LeaveRoom() {}
+FString UTcpNetDriver::RoomCode() { return FString(); }
+FString UTcpNetDriver::RoomStatus() { return Room ? TEXT("Room: this build has no rooms, so nobody can join") : TEXT(""); }
 UBOOL UTcpNetDriver::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	return Super::Exec( Cmd, Ar );

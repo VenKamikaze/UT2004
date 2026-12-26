@@ -30,3 +30,6 @@ class URoomConnection : public UTcpipConnection
 
 // Leaves the rooms no driver uses, before the player hosts or joins something else
 void RoomLeaveIdle();
+
+// Has the menu's ROOM commands answered
+void RoomInit();

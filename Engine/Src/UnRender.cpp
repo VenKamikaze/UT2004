@@ -7,6 +7,7 @@
 =============================================================================*/
 
 #include "EnginePrivate.h"
+#include "UnNet.h"
 #include "UnRenderPrivate.h"
 extern int QueueScreenShot; // sjs label hack
 //
@@ -1547,6 +1548,46 @@ FPlayerSceneNode::FPlayerSceneNode(UViewport* InViewport,FRenderTarget* InRender
 {
 }
 
+// The code of the room the game is in (IpDrv's Room.cpp), for the player to pass on. It shows for a while, then with the menu
+// and the scoreboard. A room that has a problem always says so.
+static void DrawRoomStatus( UViewport* Viewport )
+{
+	guard(DrawRoomStatus);
+	static FString Last;
+	static DOUBLE Since;
+	ULevel* Level = Viewport->Actor ? Viewport->Actor->GetLevel() : NULL;
+	FString Text = Level && Level->NetDriver ? Level->NetDriver->RoomStatus() : FString();
+	if( Text!=Last )
+	{
+		Last = Text;
+		Since = appSeconds();
+	}
+	if( !Text.Len() )
+		return;
+	UBOOL Asked = (Viewport->GUIController && Viewport->GUIController->bActive) || (Viewport->Actor->myHUD && Viewport->Actor->myHUD->bShowScoreBoard);
+	if( Level->NetDriver->RoomCode().Len() && !Asked && appSeconds()-Since>20.0 )
+		return;
+	UCanvas* Canvas = Viewport->Canvas;
+	UFont* Font = GMenuFont( Viewport->SizeY / 40.f, Canvas->MedFont ? Canvas->MedFont : Canvas->SmallFont );
+	if( !Font )
+		return;
+	UFont* OldFont = Canvas->Font;
+	Canvas->Font = Font;
+	Canvas->FontScaleX = Canvas->FontScaleY = 1.f;
+	Canvas->ColorModulate = FPlane( 1.f, 1.f, 1.f, 1.f );
+	Canvas->bCenter = Canvas->bForceAlpha = 0;
+	Canvas->Style = STY_Alpha;
+	Canvas->Z = 1.f;
+	Canvas->SetClip( 0, 0, Viewport->SizeX, Viewport->SizeY );
+	FLOAT Top = Viewport->SizeY * 0.01f, Bottom = Viewport->SizeY * 0.045f, Shadow = Max( 1.f, Viewport->SizeY / 720.f );
+	Canvas->Color = FColor( 0, 0, 0 );
+	Canvas->DrawTextJustified( 1, Shadow, Top+Shadow, Viewport->SizeX+Shadow, Bottom+Shadow, TEXT("%s"), *Text );
+	Canvas->Color = FColor( 255, 255, 255 );
+	Canvas->DrawTextJustified( 1, 0, Top, Viewport->SizeX, Bottom, TEXT("%s"), *Text );
+	Canvas->Font = OldFont;
+	unguard;
+}
+
 //
 //	FPlayerSceneNode::Render
 //
@@ -1743,6 +1784,7 @@ void FPlayerSceneNode::Render(FRenderInterface* RI)
 		if ( Viewport->InteractionMaster )
 			Viewport->InteractionMaster->MasterProcessPostRender(Viewport->Canvas);
 		Viewport->RenderTopOverlay();
+		DrawRoomStatus( Viewport );
 		GSandboxPromptDraw( Viewport );
 
 	}

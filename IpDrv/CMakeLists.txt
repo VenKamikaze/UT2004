@@ -60,5 +60,10 @@ if(UT_VNET)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
   ut_fetch(vnet https://github.com/VenKamikaze/vnet.git 6f89282a0740d84213bb7e5fc1eca7319af8a587)
   target_link_libraries(IpDrv PRIVATE vnet::vnet)
-  set_property(SOURCE Src/Room.cpp APPEND PROPERTY COMPILE_DEFINITIONS UT_VNET=1)
+  # The relay for players who set none in their ini. The menus for rooms only show with one of the two.
+  set(UT_ROOM_RELAY "" CACHE STRING "The rooms' relay for browsers, as wss://relay.example.org/vnet")
+  set(UT_ROOM_RELAY_WT "" CACHE STRING "The same relay over WebTransport, as https://relay.example.org/vnet, optional")
+  set(UT_ROOM_RELAY_UDP "" CACHE STRING "The rooms' relay for every other platform, as relay.example.org:7777")
+  set_property(SOURCE Src/Room.cpp APPEND PROPERTY COMPILE_DEFINITIONS UT_VNET=1
+    UT_ROOM_RELAY="${UT_ROOM_RELAY}" UT_ROOM_RELAY_WT="${UT_ROOM_RELAY_WT}" UT_ROOM_RELAY_UDP="${UT_ROOM_RELAY_UDP}")
 endif()

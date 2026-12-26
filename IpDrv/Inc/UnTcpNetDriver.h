@@ -95,6 +95,8 @@ class IPDRV_API UTcpNetDriver : public UNetDriver
 	UBOOL Exec( const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
 	UBOOL IsPrivate() { return Room && !ServerConnection; }
 	void LeaveRoom();
+	FString RoomCode();
+	FString RoomStatus();
 
 	// UTcpNetDriver interface.
 	UBOOL InitBase( UBOOL Connect, FNetworkNotify* InNotify, FURL& URL, FString& Error );

@@ -461,6 +461,8 @@ const detail = (s, key) => (Array.isArray(s?.info) ? s.info : []).find((p) => p?
 const NAME = /^([0-9a-f]{32})\.signal$/;
 // A server's name as the web master lists it
 const DOMAIN = String.raw`(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*`;
+// A game in a room on a relay, the letters are the relay's (Engine/Inc/HostText.h)
+const ROOM = /^[A-HJ-NP-Z2-9]{6}$/i;
 const hostName = (s) => {
   const id = [detail(s, 'Link'), detail(s, 'WebRTC')?.match(/^signal:(.*)$/)?.[1]].find((v) => NAME.test(`${v}.signal`));
   return id && `${id}.signal`;
@@ -469,11 +471,15 @@ const servers = () => fetch(master, { cache: 'no-store' }).then((r) => r.json())
   .then((list) => (Array.isArray(list?.servers) ? list.servers : []), () => []);
 
 // The engine reads switches anywhere in its command line, so nothing of the page address goes there. The address only
-// picks a stored map or a server the web master lists, and the argument is built from values checked here.
+// picks a stored map, a room by its code or a server the web master lists, and the argument is built from values checked here.
 async function linked() {
   const quad = String.raw`(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)`;
   const link = new URLSearchParams(location.hash.slice(1));
-  const map = link.get('map') ?? '', join = link.get('join') ?? '';
+  const map = link.get('map') ?? '', join = link.get('join') ?? '', room = link.get('room');
+  if (room !== null) {
+    if (ROOM.test(room)) return `${room.toLowerCase()}.room`;
+    return alert('This link has no valid room code. Ask the host for it again.');
+  }
   if (MAP_NAME.test(map)) {
     // The stored spelling, the engine's file names are case sensitive here.
     const file = files.find((f) => f.path.toLowerCase() === `maps/${map}.ut2`.toLowerCase());
@@ -576,7 +582,8 @@ var Module = {
     const place = ++places;
     let hash = '';
     const named = host.match(NAME);
-    if (named) hash = `#join=${named[1]}`;
+    if (host.endsWith('.room') && ROOM.test(host.slice(0, -5))) hash = `#room=${host.slice(0, -5).toUpperCase()}`;
+    else if (named) hash = `#join=${named[1]}`;
     else if (host) {
       // A link only opens a listed server. Without a link id that is by its address, which has to name it alone.
       const at = (await servers()).filter((s) => (s?.ip === host || detail(s, 'Domain') === host) && s?.port === port);

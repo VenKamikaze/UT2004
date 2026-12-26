@@ -93,8 +93,9 @@ The web page starts what its address names after the `#`:
 | `https://ut2004.dev/#join=<id>` | The server with that link id |
 | `https://ut2004.dev/#join=<ip>:<port>` | The server the web master lists at that address |
 | `https://ut2004.dev/#map=DM-Rankin` | A map of the content the page has |
+| `https://ut2004.dev/#room=<code>` | The game in that [room](#rooms), on a page built with rooms |
 
-While playing, the address becomes the link to the current map or listed server. In the menu, on an unlisted server and while hosting it has no `#` part.
+While playing, the address becomes the link to the current map, listed server or room, also for the host of a room. In the menu, on an unlisted server and while hosting without a room it has no `#` part.
 
 A server listed on the web master logs its link as `Join link:` and keeps it across restarts and address changes through `LinkToken` in `[IpDrv.MasterServerLink]` of `UT2004.ini`, as long as its port stays the same. Servers with a copied ini and the same port share a link until one deletes its `LinkToken`.
 
@@ -102,12 +103,16 @@ A server with a domain name can set `ServerDomain=play.example.com` in `[IpDrv.M
 
 ### Rooms
 
-A room is a private game that players join by a six-letter code. All of its packets go through a [vnet](https://github.com/VenKamikaze/vnet) relay that you run, so neither the host nor the players forward a port, and no server list is involved. There are no menus for it yet, and releases do not have it: configure your own build with `-DUT_VNET=ON`.
+A room is a private game that players join by a six-letter code. All of its packets go through a [vnet](https://github.com/VenKamikaze/vnet) relay that you run, so neither the host nor the players forward a port, and no server list is involved. Releases do not have it: configure your own build with `-DUT_VNET=ON`.
 
-1. Start the relay, `vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000`, on a server that everyone reaches on UDP port 7777.
-2. Set `RoomRelayUdp=<server>:7777` under `[IpDrv.TcpNetDriver]` in `UT2004.ini`, on the host and on each player's machine.
-3. Host with `UCC server DM-Rankin?Room`, or in the game with the console command `open DM-Rankin?Listen?Room`. The log has the code, and the console command `ROOM` shows it.
-4. Join with the console command `open <code>.room`.
+1. Start the relay, `vnet-relay -max-members 33 -client-pps 5000 -client-bps 4000000`, on a server that everyone reaches on UDP port 7777. Browsers need it on HTTPS as well, see its README.
+2. Tell the game about the relay, on the host and for each player. The menus only show rooms once this is done.
+   - In `UT2004.ini` under `[IpDrv.TcpNetDriver]`: `RoomRelayUdp=<server>:7777`.
+   - Or in the build, for players who set nothing: `-DUT_ROOM_RELAY_UDP=<server>:7777`, and for the web version `-DUT_ROOM_RELAY=wss://<server>/vnet` and optionally `-DUT_ROOM_RELAY_WT=https://<server>/vnet`.
+3. Host: tick **Private Room** at the bottom of the Host Game page. The code shows at the top of the screen at the start, and whenever the menu or the scoreboard is open. On the web the address of the page is the link to the room. A dedicated server is `UCC server DM-Rankin?Room`, which has the code in its log.
+4. Join: **Join Game**, **Join Room**, and type the code or paste the link. The console command `open <code>.room` does the same.
+
+In browsers the players of a room connect to each other directly where they can, and can then learn each other's network addresses. **Direct Connections** on both pages turns that off, and everything goes through the relay.
 
 The code stays the same over map changes. When the host loses the relay, the room is gone and the host makes another with a new code. Bans in a room go by the player's id, as the players' addresses are not known.
 

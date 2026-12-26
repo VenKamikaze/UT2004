@@ -525,6 +525,12 @@ UBOOL UGameEngine::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		return 1;
 	}
+	else if( ParseCommand( &Str, TEXT("ROOM") ) )
+	{
+		// The first map loads the module, and the menu may come before one
+		StaticLoadClass( UNetDriver::StaticClass(), NULL, TEXT("ini:Engine.Engine.NetworkDevice"), NULL, LOAD_NoWarn, NULL );
+		return GRoomExec && GRoomExec( NULL, Cmd, Ar );
+	}
     else if( ParseCommand( &Str, TEXT("NAMECOUNT") ) )
     {
         Ar.Logf( TEXT("Name count is: %d"), FName::GetMaxNames() );

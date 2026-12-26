@@ -530,6 +530,7 @@ static void ReportPlace( UEngine* Engine )
 	const TCHAR *Map = TEXT(""), *Host = TEXT(""), *WebRtc = TEXT("");
 	INT Port = 0;
 	UBOOL Hosting = 0;
+	FString Room;
 	ULevel* Level = Game->GLevel;
 	if( Level && Level!=Game->GEntry )
 	{
@@ -543,6 +544,16 @@ static void ReportPlace( UEngine* Engine )
 			Host = *Level->URL.Host;
 			Port = Level->URL.Port;
 			WebRtc = Level->URL.GetOption( TEXT("WebRTC="), TEXT("") );
+		}
+		else if( Level->NetDriver )
+		{
+			// A host has a room some time after its map, and another one when it lost the relay
+			Room = Level->NetDriver->RoomCode();
+			if( Room.Len() )
+			{
+				Room = Room.Locs() + TEXT(".room");
+				Host = *Room;
+			}
 		}
 	}
 

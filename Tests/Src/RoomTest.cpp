@@ -211,6 +211,13 @@ static void TickAt( FLOAT Step )
 	GTestEngine->Tick( Step );
 }
 
+static FString RoomCommand( const TCHAR* Cmd )
+{
+	FStringOutputDevice Out;
+	GTestEngine->Exec( Cmd, Out );
+	return FString( *Out );
+}
+
 // One hosted game from start to end, as each part needs the room of the part before
 TEST( Room, HostsAGame )
 {
@@ -219,6 +226,14 @@ TEST( Room, HostsAGame )
 	Travel( RoomURL );
 	ASSERT_TRUE( WaitFor( [&]{ return !Relay.Code().empty(); } ) );
 	EXPECT_EQ( "ABCDEB", Relay.Code() );
+
+	// What the host sees, and what the menus and the web page ask for
+	UNetDriver* Driver = GTestEngine->GLevel->NetDriver;
+	EXPECT_TRUE( WaitFor( [&]{ return Driver->RoomCode()==TEXT("ABCDEB"); } ) );
+	EXPECT_STREQ( "Room code: ABCDEB", TCHAR_TO_ANSI(*Driver->RoomStatus()) );
+	FStringOutputDevice Out;
+	EXPECT_TRUE( Driver->Exec( TEXT("ROOM CODE"), Out ) );
+	EXPECT_STREQ( "ABCDEB", TCHAR_TO_ANSI(*Out) );
 
 	// Nothing tells the masters about it
 	EXPECT_TRUE( GTestEngine->GLevel->NetDriver->IsPrivate() );
@@ -347,6 +362,8 @@ TEST( Room, HostsAGame )
 	GTestEngine->GLevel->NetDriver->LeaveRoom();
 	EXPECT_FALSE( GTestEngine->GLevel->NetDriver->IsPrivate() );
 	EXPECT_TRUE( WaitFor( [&]{ return Relay.Leaves>Before; } ) );
+	EXPECT_EQ( 0, GTestEngine->GLevel->NetDriver->RoomCode().Len() );
+	EXPECT_EQ( 0, GTestEngine->GLevel->NetDriver->RoomStatus().Len() );
 	GConfig->SetString( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomRelayUdp"), TEXT("") );
 	LeaveRoom();
 	EXPECT_FALSE( GTestEngine->GLevel->NetDriver->IsPrivate() );
@@ -361,7 +378,29 @@ TEST( Room, HostsWithoutARelay )
 	Travel( RoomURL );
 	ASSERT_TRUE( GTestEngine->GLevel->NetDriver );
 	EXPECT_TRUE( GTestEngine->GLevel->NetDriver->IsPrivate() );
+	// The host is told, or it would wait for players who cannot come
+	EXPECT_NE( INDEX_NONE, GTestEngine->GLevel->NetDriver->RoomStatus().InStr( TEXT("no relay") ) );
 	RunGame( 0.5f );
 	LeaveRoom();
 	EXPECT_FALSE( GTestEngine->GLevel->NetDriver->IsPrivate() );
+}
+
+// The menu shows its entries for rooms by these, and has no driver of its own to ask
+TEST( Room, MenuCommands )
+{
+	EXPECT_EQ( 0, RoomCommand( TEXT("ROOM AVAILABLE") ).Len() );
+	GConfig->SetString( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomRelayUdp"), TEXT("127.0.0.1:9") );
+	EXPECT_STREQ( "1", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM AVAILABLE") )) );
+	{
+		// A server's script learns nothing of it
+		FSandboxScope Sandbox( 1 );
+		FStringOutputDevice Out;
+		GSandboxExec( TEXT("ROOM AVAILABLE"), Out, GTestEngine, NULL );
+		EXPECT_EQ( 0, FString( *Out ).Len() );
+	}
+	GConfig->SetString( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomRelayUdp"), TEXT("") );
+	EXPECT_EQ( 0, RoomCommand( TEXT("ROOM CODE") ).Len() );
+	EXPECT_STREQ( "Not in a room", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM") )) );
+	// A native build has no direct connections, so the menu has no box for them
+	EXPECT_EQ( 0, RoomCommand( TEXT("ROOM DIRECT") ).Len() );
 }

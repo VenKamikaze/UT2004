@@ -93,10 +93,17 @@ class ENGINE_API UNetDriver : public USubsystem
 	virtual UBOOL IsPrivate() { return 0; }
 	// The player is back in the menu, but this driver stays until the next map cleans it up.
 	virtual void LeaveRoom() {}
+	// The code players join the room of this driver by, empty when it is in none.
+	virtual FString RoomCode() { return FString(); }
+	// What the player sees of the room on the screen, empty without one.
+	virtual FString RoomStatus() { return FString(); }
 	// The secret a player gets at login, none from a driver that cannot move a connection.
 	virtual FString NewRebindToken() { return FString(); }
 	UNetConnection* FindRebind( const FString& Token, UClass* Class=NULL );
 };
+
+// The driver module's console commands for rooms, for the menu, which has no driver. Null in a build without rooms.
+extern ENGINE_API UBOOL (*GRoomExec)( UNetDriver* Driver, const TCHAR* Cmd, FOutputDevice& Ar );
 
 #endif
 /*-----------------------------------------------------------------------------

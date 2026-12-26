@@ -245,6 +245,8 @@ void UNetDriver::Destroy()
 	Super::Destroy();
 	unguard;
 }
+ENGINE_API UBOOL (*GRoomExec)( UNetDriver* Driver, const TCHAR* Cmd, FOutputDevice& Ar ) = NULL;
+
 UBOOL UNetDriver::Exec( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	guard(UNetDriver::Exec);
