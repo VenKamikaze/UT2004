@@ -19,7 +19,7 @@ env:
   VCPKG_COMMIT: ab416f89a2d5bcf84b0ca5c38e47bb49f499f36b
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
   VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
-  EMSDK_VERSION: 7.0.0
+  EMSDK_VERSION: 7.0.5
   NDK_VERSION: 28.2.13676358
   WIX_VERSION: 7.0.1
 

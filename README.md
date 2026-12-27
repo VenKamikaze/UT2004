@@ -39,7 +39,7 @@ Third party libraries come from [vcpkg](https://github.com/microsoft/vcpkg) on W
 | Linux | GCC, Ninja, CMake 3.26, SDL 3.4 | `cmake --preset linux64` | `cmake --build --preset linux64-release` |
 | macOS arm64 | Xcode, Ninja, CMake 3.26 | `cmake --preset mac-arm64` | `cmake --build --preset mac-arm64-release` |
 | Android arm64 | JDK 17, SDK platform 36, NDK r28c | `cmake --preset android-arm64` | `cmake --build --preset android-arm64-release` |
-| Web | emsdk 7.0.0 | `cmake --preset web` | `cmake --build --preset web-release` |
+| Web | emsdk 7.0.5 | `cmake --preset web` | `cmake --build --preset web-release` |
 | Xbox (UWP) | Visual Studio 2022 with the Universal Windows Platform C++ tools | `cmake --preset uwp` | `cmake --build --preset uwp-release` gives `build/uwp/layout/`, which `Add-AppxPackage -Register build\uwp\layout\AppxManifest.xml` installs on a PC in Developer Mode. With `-DUT_UWP_PFX=` set to a certificate for `CN=UT2004`, target `ut_uwp_package` makes the signed `build/uwp/UT2004.appx` |
 | Nintendo Switch | devkitPro devkitA64 with libnx and the switch portlibs, or the `devkitpro/devkita64` Docker image | `cmake --preset switch` | `cmake --build --preset switch-release`, or `cmake --build --preset switch-release --target ut_switch_zip` for `build/switch/UT2004-<version>-switch.zip` |
 
@@ -131,6 +131,8 @@ To serve the content yourself:
 1. Copy the folders `Animations`, `Maps`, `Music`, `Sounds`, `StaticMeshes` and `Textures` into a folder next to `index.html`, for example `content/`. They come from a UT2004 install, or from the [ten maps](https://assets.ut2004.dev/assets.tar.xz) the page at `ut2004.dev` has (2 GB). Every browser stores all of it, so leave out the maps nobody plays.
 2. `python Emscripten/content_list.py <folder>` writes its `files.json`. Run it again after every change, the browsers then fetch what is new.
 3. Set `content: 'content/'` in `config.js`.
+
+Custom maps can stay out of it. A player who lacks a file of the current game gets it from the host, never from another player, and the browser keeps it. So the host needs the file: a game hosted in a browser only has what `content` lists, a desktop or dedicated host has its whole install. In a room this takes about 20 seconds per MB. For more speed put the files into one folder on the web server, all on one level, and set `RedirectToURL=https://<server>/custom/` and `UseCompression=False` under `[IpDrv.HTTPDownload]` in the host's `UT2004.ini`. What is not there still comes from the host.
 
 The content belongs to Epic Games, so keep the folder to yourself and your friends, for example with a password on the whole page. The server may compress the files, the page checks them unpacked.
 

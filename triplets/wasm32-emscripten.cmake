@@ -2,6 +2,8 @@ set(VCPKG_ENV_PASSTHROUGH_UNTRACKED EMSDK PATH)
 if(NOT DEFINED ENV{EMSDK})
   message(FATAL_ERROR "EMSDK is not set, activate emsdk first (emsdk_env)")
 endif()
+# vcpkg does not see that another emsdk is another compiler, and would take libraries from its cache that the old one built.
+set(VCPKG_HASH_ADDITIONAL_FILES "$ENV{EMSDK}/upstream/emscripten/emscripten-version.txt")
 set(VCPKG_TARGET_ARCHITECTURE wasm32)
 set(VCPKG_CRT_LINKAGE dynamic)
 set(VCPKG_LIBRARY_LINKAGE static)
