@@ -64,10 +64,8 @@ if(UT_VNET)
     # vnet is strict C11, for which libnx hides its IPv6 types
     target_compile_definitions(vnet PRIVATE _DEFAULT_SOURCE)
   endif()
-  # The relay for players who set none in their ini. The menus for rooms only show with one of the two.
-  set(UT_ROOM_RELAY "" CACHE STRING "The rooms' relay for browsers, as wss://relay.example.org/vnet")
-  set(UT_ROOM_RELAY_WT "" CACHE STRING "The same relay over WebTransport, as https://relay.example.org/vnet, optional")
-  set(UT_ROOM_RELAY_UDP "" CACHE STRING "The rooms' relay for every other platform, as relay.example.org:7777")
-  set_property(SOURCE Src/Room.cpp APPEND PROPERTY COMPILE_DEFINITIONS UT_VNET=1
-    UT_ROOM_RELAY="${UT_ROOM_RELAY}" UT_ROOM_RELAY_WT="${UT_ROOM_RELAY_WT}" UT_ROOM_RELAY_UDP="${UT_ROOM_RELAY_UDP}")
+  # The relay for players who set none in their ini, the web version has its own in Emscripten/config.js. The menus for
+  # rooms only show with a relay.
+  set(UT_ROOM_RELAY_UDP "" CACHE STRING "The rooms' relay outside the browser, as relay.example.org:7777")
+  set_property(SOURCE Src/Room.cpp APPEND PROPERTY COMPILE_DEFINITIONS UT_VNET=1 UT_ROOM_RELAY_UDP="${UT_ROOM_RELAY_UDP}")
 endif()

@@ -349,13 +349,7 @@ void RoomLeaveIdle()
 	unguard;
 }
 
-// The relay a build was made for, for players who have none in their ini. On the web that is the page's own.
-#ifndef UT_ROOM_RELAY
-#define UT_ROOM_RELAY ""
-#endif
-#ifndef UT_ROOM_RELAY_WT
-#define UT_ROOM_RELAY_WT ""
-#endif
+// The relay a build was made for, for players who have none in their ini. The web version has none built in.
 #ifndef UT_ROOM_RELAY_UDP
 #define UT_ROOM_RELAY_UDP ""
 #endif
@@ -367,27 +361,37 @@ void RoomLeaveIdle()
 #define ROOM_RELAY_KEY TEXT("RoomRelayUdp")
 #endif
 
+#if __EMSCRIPTEN__
+EM_JS_DEPS( RoomRelay, "$stringToUTF8" );
+
+// The relay in the config.js of the page. Empty for none.
+static const FString& PageRelay()
+{
+	static FString Relay;
+	static bool Read = false;
+	if( !Read )
+	{
+		char Text[512];
+		EM_ASM( { stringToUTF8( Module.roomRelay || "", $0, $1 ); }, Text, (int)sizeof(Text) );
+		Relay = ANSI_TO_TCHAR(Text);
+		Read = true;
+	}
+	return Relay;
+}
+#endif
+
 static FString RoomSetting( const TCHAR* Key )
 {
-	static const struct { const TCHAR* Key; const char* Value; } Built[] =
-	{
-		{ TEXT("RoomRelay"), UT_ROOM_RELAY }, { TEXT("RoomRelayWt"), UT_ROOM_RELAY_WT }, { TEXT("RoomRelayUdp"), UT_ROOM_RELAY_UDP },
-	};
-	// All of one relay, a player's own may lack what the build's has
+#if __EMSCRIPTEN__
+	// Only the site's, whatever the ini in the browser says. vnet derives the address for WebTransport from it.
+	return appStricmp( Key, ROOM_RELAY_KEY ) ? FString() : PageRelay();
+#else
 	FString Value;
-	UBOOL Own = 0;
-	for( INT i=0; i<ARRAY_COUNT(Built); i++ )
-	{
-		GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Built[i].Key, Value );
-		Own |= Value.Len()>0;
-	}
-	if( Own )
-		GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Key, Value );
-	else
-		for( INT i=0; i<ARRAY_COUNT(Built); i++ )
-			if( !appStricmp( Key, Built[i].Key ) )
-				Value = ANSI_TO_TCHAR(Built[i].Value);
+	GConfig->GetString( TEXT("IpDrv.TcpNetDriver"), Key, Value );
+	if( !Value.Len() && !appStricmp( Key, ROOM_RELAY_KEY ) )
+		Value = ANSI_TO_TCHAR(UT_ROOM_RELAY_UDP);
 	return Value;
+#endif
 }
 
 static UBOOL RoomDirect()
@@ -404,7 +408,11 @@ static FRoomPort* OpenRoom( bool Host, const FString& Code, INT Port, FString& E
 	std::string Relay = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelay") )), RelayWt = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelayWt") )), RelayUdp = TCHAR_TO_ANSI(*RoomSetting( TEXT("RoomRelayUdp") ));
 	if( !RoomSetting( ROOM_RELAY_KEY ).Len() )
 	{
+#if __EMSCRIPTEN__
+		Error = TEXT("This site has no relay for rooms");
+#else
 		Error = FString::Printf( TEXT("No relay is set for rooms, that is %s in [IpDrv.TcpNetDriver]"), ROOM_RELAY_KEY );
+#endif
 		return NULL;
 	}
 	UBOOL Direct = RoomDirect();

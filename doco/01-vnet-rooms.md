@@ -3,7 +3,7 @@
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16), tagged `v0.6.0` at `6f89282` on 27 Dec 2026
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). Who hosts the relay is still open; players cannot use rooms before that.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). The relay is the user's own and private, see [Decisions](#decisions).
 
 ## Summary
 
@@ -139,14 +139,12 @@ Add a rate cap to the connection, applied in `UNetConnection::Tick()`, and set i
 
 ```ini
 [IpDrv.TcpNetDriver]
-RoomRelay=wss://relay.example.org/vnet
-RoomRelayWt=https://relay.example.org/vnet
 RoomRelayUdp=relay.example.org:7777
 RoomDirect=True
 RoomClientRate=60000
 ```
 
-With no relay set, which is the default, the menu entries are hidden. `RoomDirect` is also a checkbox in the menu, on by default, with a line saying that players in the room can then learn each other's addresses. It only has an effect in browsers.
+On the web the page's `config.js` names the relay instead, see [Outcome of step 3](#outcome-of-step-3). With no relay set, which is the default, the menu entries are hidden. `RoomDirect` is also a checkbox in the menu, on by default, with a line saying that players in the room can then learn each other's addresses. It only has an effect in browsers.
 
 The relay always comes from the ini or, on the web, from the page's own build. A link or a code never names one.
 
@@ -247,7 +245,8 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 - **The code** shows at the top of the screen for 20 s, and with the menu and the scoreboard, for the host and the players. A room with a problem says so there all the time ("The relay does not answer, trying again"). The engine draws it (`DrawRoomStatus` in `UnRender.cpp`), as the menus and HUDs in a game are retail scripts that have to stay unchanged.
 - **Web:** `#room=<code>` joins, checked against the relay's alphabet. While hosting or playing in a room the address is that link.
 - **Direct connections:** a box on both pages, only in browsers. It counts from the next map or join on.
-- **Relay of a build:** `UT_ROOM_RELAY`, `UT_ROOM_RELAY_WT` and `UT_ROOM_RELAY_UDP` in CMake, for players with none in their ini. The ini of a player who has the game already keeps its empty lines, so a default in `Default.ini` would not have reached them.
+- **Relay of a web page:** `relay` in `config.js`, which is deployed next to the WASM, as in the user's other browser games. The repository has a template that names none. The web version takes it from nowhere else: not from the ini, and not from the address. Since 27 Dec 2026, in place of `UT_ROOM_RELAY` and `UT_ROOM_RELAY_WT`, which had the relay in the WASM.
+- **Relay of a build:** `UT_ROOM_RELAY_UDP` in CMake, for players with none in their ini. The ini of a player who has the game already keeps its empty lines, so a default in `Default.ini` would not have reached them.
 - **For the menus:** console commands `ROOM AVAILABLE`, `ROOM CODE` and `ROOM DIRECT [0|1]`. A server's script gets no answer from them and cannot change the setting.
 
 **Known limits**
@@ -284,9 +283,9 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 
 **Before a release can have rooms**
 
-1. A relay for players, whose address goes into the build (`UT_ROOM_RELAY*`). Without one the menus do not show rooms.
+1. A relay for players. Without one the menus do not show rooms. The user's own is private: its address belongs in the deployed `config.js` and the players' ini, **never in this repository**, its CI or a public build.
 2. A game in a room on a real Android device, Switch and Xbox. What a build cannot show is how each one's network and its sleep mode behave.
-3. `-DUT_VNET=ON` and the relay in the configure steps of `ci.yml`, which then replaces `rooms.yml`.
+3. `-DUT_VNET=ON` in the configure steps of `ci.yml`, without a relay. `rooms.yml` is then not needed any more.
 
 ## Out of scope
 
@@ -353,4 +352,4 @@ Settled by the user on 24 Dec 2026. Do not reopen them while implementing; if on
 4. **A link or code cannot name a relay.** Otherwise anyone could make a page that connects players to a server of their choosing.
 5. **This fork first.** Nothing goes upstream from this work as it is: upstream wants an issue before any new feature, wants AI use disclosed, and accepts neither AI co-author trailers nor AI-written pull request text (`CONTRIBUTING.md`).
 
-**Still open: who runs the relay, and where.** It needs a public server, a domain and a certificate. Steps 1 and 2 can use a relay on the developer's machine; step 3 needs the real one before players can use it.
+6. **The relay is private** (27 Dec 2026). The user runs one for friends, and there is no public one. So public releases have no rooms, and the address is set where the game is deployed.

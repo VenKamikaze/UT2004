@@ -93,7 +93,7 @@ The web page starts what its address names after the `#`:
 | `https://ut2004.dev/#join=<id>` | The server with that link id |
 | `https://ut2004.dev/#join=<ip>:<port>` | The server the web master lists at that address |
 | `https://ut2004.dev/#map=DM-Rankin` | A map of the content the page has |
-| `https://ut2004.dev/#room=<code>` | The game in that [room](#rooms), on a page built with rooms |
+| `https://ut2004.dev/#room=<code>` | The game in that [room](#rooms), on a page with rooms |
 
 While playing, the address becomes the link to the current map, listed server or room, also for the host of a room. In the menu, on an unlisted server and while hosting without a room it has no `#` part.
 
@@ -108,7 +108,8 @@ A room is a private game that players join by a six-letter code. All of its pack
 1. Start the relay, `vnet-relay -max-members 33 -client-pps 4000 -client-bps 2500000`, on a server that everyone reaches on UDP port 7777. Browsers need it on HTTPS as well, see its README.
 2. Tell the game about the relay, on the host and for each player. The menus only show rooms once this is done.
    - In `UT2004.ini` under `[IpDrv.TcpNetDriver]`: `RoomRelayUdp=<server>:7777`.
-   - Or in the build, for players who set nothing: `-DUT_ROOM_RELAY_UDP=<server>:7777`, and for the web version `-DUT_ROOM_RELAY=wss://<server>/vnet` and optionally `-DUT_ROOM_RELAY_WT=https://<server>/vnet`.
+   - Or in the build, for players who set nothing: `-DUT_ROOM_RELAY_UDP=<server>:7777`.
+   - For the web version in `config.js`, next to `index.html` on the web server: `relay: 'wss://<server>/vnet'`. Edit the deployed copy, as the one in the repository is a public template, and keep it when you deploy a new version. Everyone who can open the page can read it.
 3. Host: tick **Private Room** at the bottom of the Host Game page. The code shows at the top of the screen at the start, and whenever the menu or the scoreboard is open. On the web the address of the page is the link to the room. A dedicated server is `UCC server DM-Rankin?Room`, which has the code in its log.
 4. Join: **Join Game**, **Join Room**, and type the code or paste the link. The console command `open <code>.room` does the same.
 

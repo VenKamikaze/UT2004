@@ -477,8 +477,10 @@ async function linked() {
   const link = new URLSearchParams(location.hash.slice(1));
   const map = link.get('map') ?? '', join = link.get('join') ?? '', room = link.get('room');
   if (room !== null) {
-    if (ROOM.test(room)) return `${room.toLowerCase()}.room`;
-    return alert('This link has no valid room code. Ask the host for it again.');
+    if (!ROOM.test(room)) return alert('This link has no valid room code. Ask the host for it again.');
+    // The engine drops its own message for this too.
+    if (!Module.roomRelay) return alert('This site has no relay for rooms.');
+    return `${room.toLowerCase()}.room`;
   }
   if (MAP_NAME.test(map)) {
     // The stored spelling, the engine's file names are case sensitive here.
@@ -657,6 +659,14 @@ function load(src) {
   });
 }
 
+// The relay for rooms is the site's choice (config.js), IpDrv/Src/Room.cpp reads it. A site without the file has no rooms.
+async function configure() {
+  await load('config.js').catch((e) => console.warn(e.message));
+  const relay = window.UT2004_CONFIG?.relay ?? '';
+  if (/^wss?:\/\/[\x21-\x7e]{1,500}$/.test(relay)) Module.roomRelay = relay;
+  else if (relay !== '') console.error('config.js: relay has to be like wss://relay.example.org/vnet, so there are no rooms.');
+}
+
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', () => canvas.focus());
 // The engine cannot rebuild a lost context.
@@ -724,6 +734,7 @@ if (matchMedia('(max-width: 800px), (pointer: coarse)').matches) {
   // The system package loader registers itself with Module as it runs, so it goes before the engine.
   (serverCmd ? Promise.resolve() : welcome())
     .then(sync)
+    .then(configure)
     // A server tab has its own first argument.
     .then(() => serverCmd ? null : linked())
     .then((first) => first && Module.arguments.unshift(first))
