@@ -3,7 +3,7 @@
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
 - **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 not started. Who hosts the relay is still open; players cannot use rooms before that.
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). Who hosts the relay is still open; players cannot use rooms before that.
 
 ## Summary
 
@@ -263,6 +263,32 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 
 **Not tested:** Firefox and Safari; WebTransport; a dedicated server in a browser tab with a room; two machines or a real network; a room with a game password from the menus. The other platforms are step 4.
 
+### Outcome of step 4
+
+`.github/workflows/rooms.yml` builds every platform with rooms. It runs for code pushed to the development branch only.
+
+| Platform | Builds with rooms | Tests | Played in a room |
+|---|---|---|---|
+| Linux x64 | yes | all, with a real relay too | yes, step 2 and 3 |
+| Linux arm64 | yes | all but the one with a real relay | no |
+| Windows x64 (MSVC) | yes | all but the one with a real relay | no |
+| Web | yes, by hand in step 3 | none exist | yes, step 3 |
+| Xbox (UWP, MSVC) | yes | none exist | no |
+| Android | yes | none exist | no |
+| Switch | yes | none exist | no |
+| macOS | **not known yet** | not run | no |
+
+- **One change was needed:** vnet compiles as strict C11, for which the Switch's libnx hides its IPv6 types, so the game sets `_DEFAULT_SOURCE` for it there. vnet itself is unchanged.
+- Windows also passes its tests in the default build without rooms.
+- **macOS:** GitHub had no Apple Silicon machine for any of the tries on 27 Dec 2026, each job gave up after 15 minutes. vnet's own CI passes on macOS. The job is in `rooms.yml` and can be run again.
+
+**Before a release can have rooms**
+
+1. A relay for players, whose address goes into the build (`UT_ROOM_RELAY*`). Without one the menus do not show rooms.
+2. vnet pinned by its tag.
+3. A game in a room on a real Android device, Switch and Xbox. What a build cannot show is how each one's network and its sleep mode behave.
+4. `-DUT_VNET=ON` and the relay in the configure steps of `ci.yml`, which then replaces `rooms.yml`.
+
 ## Out of scope
 
 - Removing or changing the UDP or WebRTC paths.
@@ -275,7 +301,7 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 **Needed for this brief**
 
 - vnet pinned by commit, `6f89282`, during development. The tag `v0.6.0` waits for the user's own testing of vnet; a release of the game with rooms in it should pin the tag.
-- An MSVC build in vnet's CI, as the Windows release of the game uses MSVC.
+- An MSVC build in vnet's CI, as the Windows release of the game uses MSVC. vnet at `6f89282` compiles there without changes or warnings, see [Outcome of step 4](#outcome-of-step-4).
 
 **Useful, each its own vnet brief**
 

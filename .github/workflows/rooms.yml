@@ -33,8 +33,6 @@ jobs:
           - { name: linux-arm64, os: ubuntu-22.04-arm, preset: linux64, build: linux64-release, linux: true, test: true }
           - { name: android, os: ubuntu-24.04, preset: android-arm64, build: android-arm64-release }
           - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release, test: true }
-          # Only compiles. GitHub often has no Apple Silicon runner free.
-          - { name: mac-arm64, os: macos-15-intel, preset: mac-arm64, build: mac-arm64-release, args: -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
