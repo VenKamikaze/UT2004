@@ -26,7 +26,10 @@ jobs:
       matrix:
         include:
           - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true }
+          - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true, args: -DUT_VNET=OFF }
+          - { name: xbox, os: windows-2022, preset: uwp, build: uwp-release, args: -DUT_ROOM_RELAY_UDP=relay.example.org:7777 }
           - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release, test: true }
+          - { name: mac-arm64, os: macos-14, preset: mac-arm64, build: mac-arm64-release, test: true }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -84,7 +87,9 @@ jobs:
           ls assets-src/src
       - if: matrix.test
         run: echo "UT_ASSETS_DIR=${GITHUB_WORKSPACE//\\//}/assets-src" >> "$GITHUB_ENV"
-      - run: cmake --preset ${{ matrix.preset }} -DUT_VNET=ON
+      - run: cmake --preset ${{ matrix.preset }} -DUT_VNET=ON ${{ matrix.args }}
       - run: cmake --build --preset ${{ matrix.build }}
       - if: matrix.test
         run: ctest --preset ${{ matrix.preset }}
+      - if: matrix.test
+        run: grep -a 'Room\.\|tests ran' build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
