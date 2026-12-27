@@ -2,8 +2,8 @@
 
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
-- **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16), tagged `v0.6.0` at `6f89282` on 27 Dec 2026
-- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). The relay is the user's own and private, see [Decisions](#decisions).
+- **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.7.0 (briefs 16 and 17), its release candidate `5e57c8e` until `v0.7.0` is tagged
+- **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). Step 5 (room list) implemented 27 Dec 2026, see [Outcome of step 5](#outcome-of-step-5). The relay is the user's own and private, see [Decisions](#decisions).
 
 ## Summary
 
@@ -287,10 +287,18 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 2. A game in a room on a real Android device, Switch and Xbox. What a build cannot show is how each one's network and its sleep mode behave.
 3. `-DUT_VNET=ON` in the configure steps of `ci.yml`, without a relay. `rooms.yml` is then not needed any more.
 
+### Outcome of step 5
+
+- **Host:** a "List on Relay" box beside "Private Room", off by default and only active for a room. It is `RoomListed` in the ini and `ROOM LISTED [0|1]` on the console, and counts at once, also in a running game.
+- **The page** gets the game's name, the map with the game type, the limit of players, whether the host is a dedicated server, and from a web host the link `#room={code}` of its own page. The engine renews it once a second (`ListRoom` in `Room.cpp`), vnet only sends changes.
+- **On screen** the code has "(public)" behind it while the relay confirms the listing. The log says when a relay does not, or leaves the link out.
+- **Not done:** the line of text that the host types. The map and game type stand there.
+- **Tested:** in `RoomTest.cpp` that nothing is sent without the setting, what is sent with it, and that it goes away again; in `RoomSmoke.py` the page of the real relay, which therefore has to be 0.7.0; by hand in Chromium the box, the page, and a second player who came by its Join link; a relay of vnet 0.5.0, where the game goes on without the page.
+
 ## Out of scope
 
 - Removing or changing the UDP or WebRTC paths.
-- Listing rooms or showing them in the server browser.
+- Showing rooms in the server browser.
 - Retail clients in rooms.
 - Moving the host role to another player.
 
@@ -298,7 +306,8 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 
 **Needed for this brief**
 
-- ~~A tagged vnet.~~ Done 27 Dec 2026, after its WebRTC paths had worked in another game: the game builds `v0.6.0`, by its commit `6f89282`.
+- ~~A tagged vnet.~~ Done 27 Dec 2026, after its WebRTC paths had worked in another game: the game was built on `v0.6.0`, `6f89282`.
+- The tag `v0.7.0`. Until then the game builds the release candidate on vnet's `claude` branch by its commit, `5e57c8e`.
 - An MSVC build in vnet's CI, as the Windows release of the game uses MSVC. vnet at `6f89282` compiles there without changes or warnings, see [Outcome of step 4](#outcome-of-step-4).
 
 **Useful, each its own vnet brief**

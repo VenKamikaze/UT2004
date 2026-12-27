@@ -24,6 +24,8 @@ public:
 	std::atomic<int> Creates { 0 }, Keepalives { 0 }, SelfData { 0 }, Leaves { 0 };
 	// The relay forgets its rooms, as after a restart
 	std::atomic<bool> Forget { false };
+	// What the host wants on the relay's page: how often it asked, the last request's flags and players, its texts
+	std::atomic<int> Listings { 0 }, ListFlags { 0 }, ListPlayers { 0 };
 
 	FTestRelay()
 	{
@@ -49,6 +51,11 @@ public:
 	{
 		std::lock_guard<std::mutex> Guard( Lock );
 		return RoomCode;
+	}
+	std::string ListText( unsigned char Type )
+	{
+		std::lock_guard<std::mutex> Guard( Lock );
+		return Texts[Type];
 	}
 	// A packet of member 10.0.0.<Member>:<From> to the host's port, after the player's 8 characters
 	void Send( INT Member, INT From, const char* Tag, const void* Data, INT Count )
@@ -76,6 +83,7 @@ private:
 	std::string RoomCode;
 	sockaddr_in Host = {};
 	std::map<INT,std::vector<FBytes>> Sent;
+	std::map<unsigned char,std::string> Texts;
 	// The host's request, which it repeats until the answer arrives
 	FBytes Nonce;
 	unsigned char Token[16] = {};
@@ -127,6 +135,20 @@ private:
 			{
 				Keepalives++;
 				sendto( Socket, "\x04", 1, 0, (sockaddr*)&From, sizeof(From) );
+			}
+			else if( (D[0]==0x08 && Count>=22) || (D[0]==0x09 && Count>=21) )
+			{
+				// LISTING and ROOM_INFO, both answered with a LISTING_ACK
+				INT Head = D[0]==0x08 ? 22 : 21;
+				Texts[D[0]] = std::string( D+Head, D+Count );
+				if( D[0]==0x08 )
+				{
+					Listings++;
+					ListFlags = D[19];
+					ListPlayers = D[20];
+				}
+				unsigned char Reply[5] = { 0x83, D[17], D[18], D[0], 0 };
+				sendto( Socket, (const char*)Reply, sizeof(Reply), 0, (sockaddr*)&From, sizeof(From) );
 			}
 			else if( D[0]==0x03 )
 				Leaves++;
@@ -234,6 +256,20 @@ TEST( Room, HostsAGame )
 	FStringOutputDevice Out;
 	EXPECT_TRUE( Driver->Exec( TEXT("ROOM CODE"), Out ) );
 	EXPECT_STREQ( "ABCDEB", TCHAR_TO_ANSI(*Out) );
+
+	// Only a host who says so is on the relay's public page
+	RunGame( 0.2f );
+	std::this_thread::sleep_for( std::chrono::milliseconds(1200) );
+	RunGame( 0.2f );
+	EXPECT_EQ( 0, Relay.Listings );
+	RoomCommand( TEXT("ROOM LISTED 1") );
+	EXPECT_TRUE( WaitFor( [&]{ return Driver->RoomStatus()==TEXT("Room code: ABCDEB (public)"); } ) ) << TCHAR_TO_ANSI(*Driver->RoomStatus());
+	EXPECT_EQ( "UT2004", Relay.ListText( 0x08 ) );
+	EXPECT_EQ( "DM-Rankin, DeathMatch", Relay.ListText( 0x09 ) );
+	EXPECT_EQ( 1, Relay.ListFlags & 1 );
+	EXPECT_EQ( GTestEngine->GLevel->GetLevelInfo()->Game->MaxPlayers, Relay.ListPlayers );
+	RoomCommand( TEXT("ROOM LISTED 0") );
+	EXPECT_TRUE( WaitFor( [&]{ return Relay.ListFlags==0 && Driver->RoomStatus()==TEXT("Room code: ABCDEB"); } ) );
 
 	// Nothing tells the masters about it
 	EXPECT_TRUE( GTestEngine->GLevel->NetDriver->IsPrivate() );
@@ -401,6 +437,9 @@ TEST( Room, MenuCommands )
 	GConfig->SetString( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomRelayUdp"), TEXT("") );
 	EXPECT_EQ( 0, RoomCommand( TEXT("ROOM CODE") ).Len() );
 	EXPECT_STREQ( "Not in a room", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM") )) );
+	EXPECT_STREQ( "0", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM LISTED") )) );
+	EXPECT_STREQ( "1", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM LISTED 1") )) );
+	EXPECT_STREQ( "0", TCHAR_TO_ANSI(*RoomCommand( TEXT("ROOM LISTED 0") )) );
 	// A native build has no direct connections, so the menu has no box for them
 	EXPECT_EQ( 0, RoomCommand( TEXT("ROOM DIRECT") ).Len() );
 }

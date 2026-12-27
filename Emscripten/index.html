@@ -666,8 +666,11 @@ async function configure() {
   await load('config.js').catch((e) => console.warn(e.message));
   const { relay = '', content = '' } = window.UT2004_CONFIG ?? {};
   // IpDrv/Src/Room.cpp reads it
-  if (/^wss?:\/\/[\x21-\x7e]{1,500}$/.test(relay)) Module.roomRelay = relay;
-  else if (relay !== '') console.error('config.js: relay has to be like wss://relay.example.org/vnet, so there are no rooms.');
+  if (/^wss?:\/\/[\x21-\x7e]{1,500}$/.test(relay)) {
+    Module.roomRelay = relay;
+    // For the relay's page, which puts the code in
+    Module.roomLink = `${location.origin}${location.pathname}#room={code}`;
+  } else if (relay !== '') console.error('config.js: relay has to be like wss://relay.example.org/vnet, so there are no rooms.');
   if (content && typeof content === 'string') {
     contentUrl = content.replace(/\/*$/, '/');
     manifestUrl = contentUrl + 'files.json';

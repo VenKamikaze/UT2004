@@ -115,6 +115,11 @@ A room is a private game that players join by a six-letter code. All of its pack
 
 In browsers the players of a room connect to each other directly where they can, and can then learn each other's network addresses. **Direct Connections** on both pages turns that off, and everything goes through the relay.
 
+The relay can show the rooms on a page of its own, `/rooms`, with the map, the players and the code (vnet 0.7.0 or newer). That needs both sides:
+
+- The relay runs with `-rooms`, and with `-rooms-link-sites https://<your page's host>` for a **Join** link to [your own page](#your-own-web-page). Its web server has to pass `/rooms` on to it like `/vnet`.
+- The host ticks **List on Relay** next to **Private Room**. It is off at first, as anyone who sees the page can then join. The code at the top of the screen says `(public)` once the room is on the page. The console command `ROOM LISTED 1` or `0` changes it during a game, and a dedicated server has `RoomListed=True` under `[IpDrv.TcpNetDriver]`. Only games hosted in a browser have a link, the others are joined by their code.
+
 The code stays the same over map changes. When the host loses the relay, the room is gone and the host makes another with a new code. Bans in a room go by the player's id, as the players' addresses are not known.
 
 ### Your own web page

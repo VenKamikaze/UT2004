@@ -56,9 +56,10 @@ else()
   target_link_libraries(IpDrv PRIVATE ${IPDRV_DATACHANNEL} ${IPDRV_TLS})
 endif()
 if(UT_VNET)
-  # Rooms on a relay, see doco/01-vnet-rooms.md. This is vnet v0.6.0, by hash so a moved tag cannot change what gets built.
+  # Rooms on a relay, see doco/01-vnet-rooms.md. This is vnet's release candidate for v0.7.0, by hash so a moved branch or tag
+  # cannot change what gets built.
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-  ut_fetch(vnet https://github.com/VenKamikaze/vnet.git 6f89282a0740d84213bb7e5fc1eca7319af8a587)
+  ut_fetch(vnet https://github.com/VenKamikaze/vnet.git 5e57c8e33fa184afecb44203f42f38238ad030b3)
   target_link_libraries(IpDrv PRIVATE vnet::vnet)
   if(NINTENDO_SWITCH)
     # vnet is strict C11, for which libnx hides its IPv6 types

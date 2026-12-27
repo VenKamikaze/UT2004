@@ -84,10 +84,14 @@ def wait_until(what, seconds, done):
         time.sleep(0.1)
 
 
-def counters(port):
+def get(port, path):
     # Never through a proxy
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}/stats", timeout=5) as f:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{port}{path}", timeout=5) as f:
         return json.load(f)
+
+
+def counters(port):
+    return get(port, "/stats")
 
 
 def host_packets(port):
@@ -152,6 +156,7 @@ def write_ini(name, udp):
     with open("Smoke.ini", encoding="utf-8", errors="surrogateescape") as f:
         text = f.read()
     text = re.sub(r"(?m)^RoomRelayUdp=.*$", f"RoomRelayUdp=127.0.0.1:{udp}", text)
+    text = text.replace("RoomListed=False", "RoomListed=True")
     # The lines the steps wait for
     text = re.sub(r"(?m)^Suppress=DevNet\s*$", "", text)
     with open(name, "w", encoding="utf-8", errors="surrogateescape") as f:
@@ -167,7 +172,7 @@ def main():
     parser.add_argument("--outage", type=int, default=0, help="cut the client's network for these seconds in place of freezing it")
     args = parser.parse_args()
 
-    udp, stats = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
+    udp, stats, http = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM), free_port(socket.SOCK_STREAM)
     # Several can run at once
     host_ini, client_ini, client_log = f"RoomHost{udp}.ini", f"RoomClient{udp}.ini", f"RoomClient{udp}.log"
     CLEANUP.extend([host_ini, client_ini, client_log])
@@ -175,7 +180,7 @@ def main():
     link = Link(udp)
     write_ini(client_ini, link.port)
     # A member is dropped sooner than after the usual 15 seconds, which the freeze below has to outlast
-    Process("relay", [args.relay, "-v", "-udp", f"127.0.0.1:{udp}", "-http", "", "-stats", f"127.0.0.1:{stats}", "-max-members", "33",
+    Process("relay", [args.relay, "-v", "-udp", f"127.0.0.1:{udp}", "-http", f"127.0.0.1:{http}", "-rooms", "-stats", f"127.0.0.1:{stats}", "-max-members", "33",
                       "-client-pps", "4000", "-client-bps", "2500000", "-session-timeout", "4s", "-keepalive", "1s"])
     host = Process("host", [args.ucc, "server", "DM-Rankin?game=XGame.xDeathMatch?MinPlayers=4?GoalScore=1?QuickStart=true?Room",
                             "-INI=" + host_ini, "-USERINI=SmokeUser.ini", "-nohomedir", "-multihome=127.0.0.1", f"-PORT={free_port(socket.SOCK_DGRAM)}"],
@@ -187,6 +192,16 @@ def main():
     host.wait_for(r"Room connection from 0\.", 40)
     host.wait_for(r"Join succeeded", 60)
     print("joined", flush=True)
+
+    # The host asked to be on the relay's page, and is no player itself
+    def listed():
+        rooms = get(http, "/rooms.json")["rooms"]
+        return rooms and rooms[0]["players"] == 1 and rooms[0].get("info")
+    wait_until("the relay to list the room", 10, listed)
+    room = get(http, "/rooms.json")["rooms"][0]
+    if room["code"].lower() != code[:6] or room["game"] != "UT2004" or room["info"] != "DM-Rankin, DeathMatch" or not room["max_players"]:
+        fail(f"the relay lists {room}")
+    print("listed on the relay's page", flush=True)
 
     # One kill ends the match and the server goes to its next map. The bots take over a minute for it now and then.
     host.wait_for(r"Server switch level", 180)

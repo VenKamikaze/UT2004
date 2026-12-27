@@ -86,6 +86,8 @@ struct FRoomSession
 	// Counts the times this session came into a room, which is each time a new address
 	INT Entered = 0;
 	INT Member = 0;
+	// How the host's room is doing on the relay's page, VNET_LISTING_*, and which parts the relay leaves out
+	int Listing = VNET_LISTING_NONE, ListingRefused = 0;
 	bool Quit = false;
 	int Refusals = 0;
 	double IdleSince = 0, RetryTime = 0, RetryWait = ROOM_RETRY_TIME, KeepTime = 0;
@@ -113,6 +115,8 @@ struct FRoomPort
 	INT Entered;
 	ERoomState State;
 	int Error;
+	int Listing;
+	double ListTime;
 	std::vector<FRoomPacket> Inbox;
 };
 
@@ -150,6 +154,7 @@ static void CloseNet( FRoomSession& S )
 {
 	vnet_destroy( S.Net );
 	S.Net = nullptr;
+	S.Listing = VNET_LISTING_NONE;
 	for( auto& Port : S.Ports )
 		Port.second = -1;
 }
@@ -194,6 +199,8 @@ static void CheckNet( FRoomSession& S, double Now )
 			S.Refusals = 0;
 			S.KeepTime = Now;
 		}
+		S.Listing = Info.listing;
+		S.ListingRefused = Info.listing_refused;
 		if( S.Host && Now-S.KeepTime > ROOM_KEEP_TIME && !S.Ports.empty() )
 		{
 			// Goes to the relay and back, and is dropped here as it is empty
@@ -364,7 +371,7 @@ void RoomLeaveIdle()
 #if __EMSCRIPTEN__
 EM_JS_DEPS( RoomRelay, "$stringToUTF8" );
 
-// The relay in the config.js of the page. Empty for none.
+// The relay in the config.js of the page, empty for none
 static const FString& PageRelay()
 {
 	static FString Relay;
@@ -399,6 +406,44 @@ static UBOOL RoomDirect()
 	UBOOL Direct = 1;
 	GConfig->GetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomDirect"), Direct );
 	return Direct;
+}
+
+// Whether the relay may show the host's rooms on its page, where anyone who sees them can join. So only when the host says so.
+static UBOOL RoomListed()
+{
+	UBOOL Listed = 0;
+	GConfig->GetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomListed"), Listed );
+	return Listed;
+}
+
+// Tells the relay what its page says about the host's room. vnet only sends what has changed. Called with the lock held.
+static void ListRoom( FRoomSession& S, ULevel* Level )
+{
+	ALevelInfo* Info = Level ? Level->GetLevelInfo() : NULL;
+	if( !RoomListed() || !Info || !Info->Game )
+	{
+		vnet_set_listing( S.Net, NULL );
+		return;
+	}
+	FString Text = FString( Level->GetOuter()->GetName() ) + TEXT(", ") + Info->Game->GameName;
+	TArray<ANSICHAR> Utf8 = appToUtf8( *Text.Left( VNET_MAX_ROOM_INFO ) );
+	char Link[VNET_MAX_JOIN_URL+1] = "";
+#if __EMSCRIPTEN__
+	EM_ASM( { stringToUTF8( Module.roomLink || "", $0, $1 ); }, Link, (int)sizeof(Link) );
+#endif
+	vnet_listing Listing = {};
+	Listing.listed = 1;
+	Listing.game = "UT2004";
+	Listing.info = Utf8.GetTypedData();
+	Listing.max_players = Clamp( Info->Game->MaxPlayers, 0, 255 );
+	Listing.host_not_playing = Info->NetMode==NM_DedicatedServer;
+	Listing.join_url = Link;
+	if( vnet_set_listing( S.Net, &Listing )==VNET_EINVAL )
+	{
+		// A name of a mod or an address of the page that vnet does not take
+		Listing.info = Listing.join_url = NULL;
+		vnet_set_listing( S.Net, &Listing );
+	}
 }
 
 // The session of a room, a new one unless a driver before this one left it, with a port opened on it. A Port of 0 picks
@@ -646,13 +691,18 @@ void UTcpNetDriver::RoomTick()
 	Inbox.clear();
 	std::string Code;
 	ERoomState State;
-	INT Error, Entered, Member;
+	INT Error, Entered, Member, Listing, Refused;
 	{
 		std::lock_guard<std::mutex> Guard( S.Lock );
 		if( S.Net )
 		{
 			vnet_poll( S.Net );
 			CheckNet( S, RoomSeconds() );
+		}
+		if( S.Net && S.Host && RoomSeconds()-Room->ListTime > 1.0 )
+		{
+			ListRoom( S, Notify->NotifyGetLevel() );
+			Room->ListTime = RoomSeconds();
 		}
 		if( S.Net )
 		{
@@ -682,6 +732,8 @@ void UTcpNetDriver::RoomTick()
 		Error = S.Error;
 		Entered = S.Entered;
 		Member = S.Member;
+		Listing = S.Listing;
+		Refused = S.ListingRefused;
 	}
 	{
 		std::deque<std::string> Log;
@@ -723,6 +775,16 @@ void UTcpNetDriver::RoomTick()
 		}
 		Room->State = State;
 		Room->Error = Error;
+	}
+
+	if( Listing!=Room->Listing && Listing!=VNET_LISTING_PENDING )
+	{
+		if( Listing==VNET_LISTING_LISTED )
+			debugf( TEXT("Room %s: on the relay's page%s%s"), *FString(Code.c_str()), Refused & VNET_LISTING_NO_INFO ? TEXT(", without its text") : TEXT(""),
+				Refused & VNET_LISTING_NO_LINK ? TEXT(", without a link, as the relay allows none to this site") : TEXT("") );
+		else if( Listing==VNET_LISTING_UNSUPPORTED )
+			debugf( TEXT("Room %s: the relay does not confirm that it shows the room, it may be old or have its page off"), *FString(Code.c_str()) );
+		Room->Listing = Listing;
 	}
 
 	for( size_t i=0; i<Inbox.size() && Room; i++ )
@@ -810,14 +872,27 @@ FString UTcpNetDriver::RoomStatus()
 	std::lock_guard<std::mutex> Guard( Room->Session->Lock );
 	FRoomSession& S = *Room->Session;
 	if( S.State==ROOM_Ready )
-		return FString::Printf( TEXT("Room code: %s"), *FString(S.Code.c_str()) );
+		return FString::Printf( TEXT("Room code: %s%s"), *FString(S.Code.c_str()), S.Listing==VNET_LISTING_LISTED ? TEXT(" (public)") : TEXT("") );
 	if( !S.Error )
 		return TEXT("Room: connecting to the relay");
 	return FString::Printf( TEXT("Room: %s%s"), *RoomErrorText( S.Error ), S.State==ROOM_Lost ? TEXT(", trying again") : TEXT("") );
 }
 
+// Sets a setting of the player's if Cmd has a value for it
+static void RoomSwitch( const TCHAR* Cmd, const TCHAR* Key )
+{
+	while( appIsSpace(*Cmd) )
+		Cmd++;
+	if( *Cmd )
+	{
+		GConfig->SetBool( TEXT("IpDrv.TcpNetDriver"), Key, appAtoi( Cmd )!=0 );
+		GConfig->Flush( 0 );
+	}
+}
+
 // ROOM says how the room is doing. The menus use the rest, also in the menu, where Driver is null:
 // ROOM AVAILABLE and ROOM CODE answer with nothing for no, ROOM DIRECT [0|1] with nothing where there are no direct paths.
+// ROOM LISTED [0|1] is about the relay's page.
 static UBOOL RoomExec( UNetDriver* Driver, const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	guard(RoomExec);
@@ -837,15 +912,14 @@ static UBOOL RoomExec( UNetDriver* Driver, const TCHAR* Cmd, FOutputDevice& Ar )
 		else if( ParseCommand( &Cmd, TEXT("DIRECT") ) )
 		{
 #if __EMSCRIPTEN__
-			while( appIsSpace(*Cmd) )
-				Cmd++;
-			if( *Cmd )
-			{
-				GConfig->SetBool( TEXT("IpDrv.TcpNetDriver"), TEXT("RoomDirect"), appAtoi( Cmd )!=0 );
-				GConfig->Flush( 0 );
-			}
+			RoomSwitch( Cmd, TEXT("RoomDirect") );
 			Ar.Log( RoomDirect() ? TEXT("1") : TEXT("0") );
 #endif
+		}
+		else if( ParseCommand( &Cmd, TEXT("LISTED") ) )
+		{
+			RoomSwitch( Cmd, TEXT("RoomListed") );
+			Ar.Log( RoomListed() ? TEXT("1") : TEXT("0") );
 		}
 		else
 		{
