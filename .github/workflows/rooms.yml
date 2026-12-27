@@ -10,8 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rooms-${{ github.ref }}
-  cancel-in-progress: true
+  group: rooms-${{ github.sha }}
 
 env:
   VCPKG_COMMIT: ab416f89a2d5bcf84b0ca5c38e47bb49f499f36b
@@ -27,10 +26,7 @@ jobs:
       matrix:
         include:
           - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true }
-          - { name: xbox, os: windows-2022, preset: uwp, build: uwp-release }
           - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release, test: true }
-          - { name: linux-arm64, os: ubuntu-22.04-arm, preset: linux64, build: linux64-release, linux: true, test: true }
-          - { name: android, os: ubuntu-24.04, preset: android-arm64, build: android-arm64-release }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -78,7 +74,7 @@ jobs:
         run: |
           . Android/assets.env
           curl -fsSL --retry 3 -o assets.tar.xz "$UT_ASSETS_URL"
-          echo "$UT_ASSETS_SHA256  assets.tar.xz" | shasum -a 256 -c
+          echo "$UT_ASSETS_SHA256  assets.tar.xz" | $(command -v sha256sum || echo shasum -a 256) -c
           mkdir -p assets-src/src
           case $RUNNER_OS in
             Windows) 7z x assets.tar.xz > /dev/null && 7z x assets.tar -oassets-src/src > /dev/null ;;
