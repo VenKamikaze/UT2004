@@ -2,7 +2,7 @@
 
 - **Repo:** `VenKamikaze/UT2004` (this fork)
 - **Branch:** `claude/great-davinci-zjl4vj`
-- **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16, merged into its `claude` branch as `6f89282`, not tagged yet)
+- **Depends on:** [vnet](https://github.com/VenKamikaze/vnet) 0.6.0 (brief 16), tagged `v0.6.0` at `6f89282` on 27 Dec 2026
 - **Status:** design settled by the user 24 Dec 2026, see [Decisions](#decisions). Step 2 (transport) implemented 24 Dec 2026, see [Outcome of step 2](#outcome-of-step-2). Step 3 (menus and web) implemented 26 Dec 2026, see [Outcome of step 3](#outcome-of-step-3). Step 1 (measurement) done 26 Dec 2026, see [Outcome of step 1](#outcome-of-step-1). Step 4 (platforms): all but macOS, which could not be tried, build with rooms since 27 Dec 2026. Releases still leave rooms out, see [Outcome of step 4](#outcome-of-step-4). Who hosts the relay is still open; players cannot use rooms before that.
 
 ## Summary
@@ -285,9 +285,8 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 **Before a release can have rooms**
 
 1. A relay for players, whose address goes into the build (`UT_ROOM_RELAY*`). Without one the menus do not show rooms.
-2. vnet pinned by its tag.
-3. A game in a room on a real Android device, Switch and Xbox. What a build cannot show is how each one's network and its sleep mode behave.
-4. `-DUT_VNET=ON` and the relay in the configure steps of `ci.yml`, which then replaces `rooms.yml`.
+2. A game in a room on a real Android device, Switch and Xbox. What a build cannot show is how each one's network and its sleep mode behave.
+3. `-DUT_VNET=ON` and the relay in the configure steps of `ci.yml`, which then replaces `rooms.yml`.
 
 ## Out of scope
 
@@ -300,7 +299,7 @@ Each player sends the host 44 to 88 packets/s, 3 to 8 kB/s. While joining, a pla
 
 **Needed for this brief**
 
-- vnet pinned by commit, `6f89282`, during development. The tag `v0.6.0` waits for the user's own testing of vnet; a release of the game with rooms in it should pin the tag.
+- ~~A tagged vnet.~~ Done 27 Dec 2026, after its WebRTC paths had worked in another game: the game builds `v0.6.0`, by its commit `6f89282`.
 - An MSVC build in vnet's CI, as the Windows release of the game uses MSVC. vnet at `6f89282` compiles there without changes or warnings, see [Outcome of step 4](#outcome-of-step-4).
 
 **Useful, each its own vnet brief**
