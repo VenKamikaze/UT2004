@@ -92,11 +92,13 @@ const zipInput = document.getElementById('zip');
 const canvas = document.getElementById('canvas');
 const splash = document.getElementById('splash');
 
-// The content comes from the asset host, or straight from the linked local content set when testing locally.
+// The content comes from the asset host, or straight from the linked local content set when testing locally. A site that
+// has its own names it in config.js.
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const host = 'https://assets.ut2004.dev/web/';
-const manifestUrl = local ? 'assets/build/web/files.json' : host + 'files.json';
-const fileUrl = (path) => (local ? 'assets/src/' : host) + path;
+let manifestUrl = local ? 'assets/build/web/files.json' : host + 'files.json';
+let contentUrl = local ? 'assets/src/' : host;
+const fileUrl = (path) => contentUrl + path.split('/').map(encodeURIComponent).join('/');
 // Lists the servers a link can name. The game lists and joins from the same one, set in its ini.
 const master = 'https://master.ut2004.dev';
 // Files this small are read into memory before the game starts, so reading them never waits.
@@ -659,12 +661,17 @@ function load(src) {
   });
 }
 
-// The relay for rooms is the site's choice (config.js), IpDrv/Src/Room.cpp reads it. A site without the file has no rooms.
+// What the site chooses, the page address has no say in it. A site without the file has the defaults.
 async function configure() {
   await load('config.js').catch((e) => console.warn(e.message));
-  const relay = window.UT2004_CONFIG?.relay ?? '';
+  const { relay = '', content = '' } = window.UT2004_CONFIG ?? {};
+  // IpDrv/Src/Room.cpp reads it
   if (/^wss?:\/\/[\x21-\x7e]{1,500}$/.test(relay)) Module.roomRelay = relay;
   else if (relay !== '') console.error('config.js: relay has to be like wss://relay.example.org/vnet, so there are no rooms.');
+  if (content && typeof content === 'string') {
+    contentUrl = content.replace(/\/*$/, '/');
+    manifestUrl = contentUrl + 'files.json';
+  } else if (content !== '') console.error('config.js: content has to be a folder like content/, so it is not used.');
 }
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -733,8 +740,8 @@ if (matchMedia('(max-width: 800px), (pointer: coarse)').matches) {
 } else {
   // The system package loader registers itself with Module as it runs, so it goes before the engine.
   (serverCmd ? Promise.resolve() : welcome())
-    .then(sync)
     .then(configure)
+    .then(sync)
     // A server tab has its own first argument.
     .then(() => serverCmd ? null : linked())
     .then((first) => first && Module.arguments.unshift(first))

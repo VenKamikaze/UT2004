@@ -24,7 +24,7 @@ The [releases](https://github.com/K-Adam/UT2004/releases) carry a build for each
 | `UT2004-<version>-android.apk` | Android 9 or newer on arm64. |
 | `UT2004-<version>-xbox.appx` | Xbox One and Series X\|S in Developer Mode, with `Microsoft.VCLibs.x64.14.00.appx`, the C++ runtime it needs. See [Run](#run). |
 | `UT2004-<version>-switch.zip` | Nintendo Switch homebrew, see [Run](#run). |
-| `UT2004-<version>-web.zip` | The files of the web page. Only the page at `ut2004.dev` gets the hosted content: on another domain the browser blocks the downloads from `assets.ut2004.dev`, and on localhost the page looks for a local content link instead. In both cases it offers to import a zip of a retail install. Only pages on the origins the web master allows get the server list and can host or join games through it. |
+| `UT2004-<version>-web.zip` | The files of the web page. Only the page at `ut2004.dev` gets the hosted content: on another domain the browser blocks the downloads from `assets.ut2004.dev`, and on localhost the page looks for a local content link instead. In both cases it takes [a folder of your own](#your-own-web-page) or offers to import a zip of a retail install. Only pages on the origins the web master allows get the server list and can host or join games through it. |
 
 On the first start the game asks for its content. It can download the full game from the Internet Archive, either [a zip of the game](https://archive.org/details/ut2004-3369) (3.8 GB, about 10 GB of free space while it unpacks) or the [Editor's Choice Edition DVD image](https://archive.org/details/ut-2004-ece-dvd) (5.8 GB, about 12 GB), whichever a short test finds faster, with the other as the fallback, use the folder of a UT2004 install in place, or unpack a zip of such a folder or an ISO of the game disc. A download installs only the retail files listed in `System/StockPackages.ini` and leaves out any that differ from their MD5 there. The Android app also offers a set of ten maps (1 GB) and takes an archive or folder on the device.
 
@@ -109,13 +109,25 @@ A room is a private game that players join by a six-letter code. All of its pack
 2. Tell the game about the relay, on the host and for each player. The menus only show rooms once this is done.
    - In `UT2004.ini` under `[IpDrv.TcpNetDriver]`: `RoomRelayUdp=<server>:7777`.
    - Or in the build, for players who set nothing: `-DUT_ROOM_RELAY_UDP=<server>:7777`.
-   - For the web version in `config.js`, next to `index.html` on the web server: `relay: 'wss://<server>/vnet'`. Edit the deployed copy, as the one in the repository is a public template, and keep it when you deploy a new version. Everyone who can open the page can read it.
+   - For the web version in `config.js`, on [your own page](#your-own-web-page): `relay: 'wss://<server>/vnet'`. Never in the repository's copy, which is a public template. Everyone who can open the page can read it.
 3. Host: tick **Private Room** at the bottom of the Host Game page. The code shows at the top of the screen at the start, and whenever the menu or the scoreboard is open. On the web the address of the page is the link to the room. A dedicated server is `UCC server DM-Rankin?Room`, which has the code in its log.
 4. Join: **Join Game**, **Join Room**, and type the code or paste the link. The console command `open <code>.room` does the same.
 
 In browsers the players of a room connect to each other directly where they can, and can then learn each other's network addresses. **Direct Connections** on both pages turns that off, and everything goes through the relay.
 
 The code stays the same over map changes. When the host loses the relay, the room is gone and the host makes another with a new code. Bans in a room go by the player's id, as the players' addresses are not known.
+
+### Your own web page
+
+`cmake --preset web` and a build make `build/web/site`, which any static host can serve. Its `config.js` has the settings of the page: `relay` for [rooms](#rooms), and `content` for the game content, without which every player imports a zip of a retail install. Edit the copy on the server, and keep it when you deploy a new version.
+
+To serve the content yourself:
+
+1. Copy the folders `Animations`, `Maps`, `Music`, `Sounds`, `StaticMeshes` and `Textures` into a folder next to `index.html`, for example `content/`. They come from a UT2004 install, or from the [ten maps](https://assets.ut2004.dev/assets.tar.xz) the page at `ut2004.dev` has (2 GB). Every browser stores all of it, so leave out the maps nobody plays.
+2. `python Emscripten/content_list.py <folder>` writes its `files.json`. Run it again after every change, the browsers then fetch what is new.
+3. Set `content: 'content/'` in `config.js`.
+
+The content belongs to Epic Games, so keep the folder to yourself and your friends, for example with a password on the whole page. The server may compress the files, the page checks them unpacked.
 
 ## Files and logs
 
