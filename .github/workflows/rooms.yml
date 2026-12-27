@@ -1,4 +1,5 @@
-# Temporary, while rooms (UT_VNET) are tried on each platform: only compiles, without the game content.
+# Temporary, while rooms (UT_VNET) are tried on each platform. The content for the tests is the archive the game downloads,
+# which spares the asset repository's LFS quota.
 name: Rooms
 
 on:
@@ -15,6 +16,7 @@ concurrency:
 env:
   VCPKG_COMMIT: ab416f89a2d5bcf84b0ca5c38e47bb49f499f36b
   VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  NDK_VERSION: 28.2.13676358
   VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
 
 jobs:
@@ -24,9 +26,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: win64, os: windows-2022, preset: win64, build: win64-release }
+          - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true }
           - { name: xbox, os: windows-2022, preset: uwp, build: uwp-release }
-          - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release }
+          - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release, test: true }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, preset: linux64, build: linux64-release, linux: true, test: true }
+          - { name: android, os: ubuntu-24.04, preset: android-arm64, build: android-arm64-release }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -38,15 +42,53 @@ jobs:
           fetch-depth: 0
       - if: runner.os == 'macOS'
         run: brew install ninja
-      - uses: actions/cache@v6
+      - if: matrix.linux
+        run: sh .github/linux-deps.sh
+      - if: matrix.name == 'android'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - if: matrix.name == 'android'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - if: "!matrix.linux"
+        uses: actions/cache@v6
         with:
           path: vcpkg-cache
           key: vcpkg-${{ matrix.name }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'triplets/**', 'ports/**') }}
           restore-keys: vcpkg-${{ matrix.name }}-
-      - run: |
+      - if: "!matrix.linux"
+        run: |
           git clone https://github.com/microsoft/vcpkg
           git -C vcpkg checkout -q $VCPKG_COMMIT
           vcpkg/bootstrap-vcpkg.sh -disableMetrics
           mkdir -p vcpkg-cache
+      - if: matrix.test
+        id: content
+        uses: actions/cache@v6
+        with:
+          path: assets-src
+          key: rooms-content-${{ hashFiles('Android/assets.env') }}
+          enableCrossOsArchive: true
+      - if: matrix.test && steps.content.outputs.cache-hit != 'true'
+        run: |
+          . Android/assets.env
+          curl -fsSL --retry 3 -o assets.tar.xz "$UT_ASSETS_URL"
+          echo "$UT_ASSETS_SHA256  assets.tar.xz" | shasum -a 256 -c
+          mkdir -p assets-src/src
+          case $RUNNER_OS in
+            Windows) 7z x assets.tar.xz > /dev/null && 7z x assets.tar -oassets-src/src > /dev/null ;;
+            *) tar -xf assets.tar.xz -C assets-src/src ;;
+          esac
+          rm assets.tar*
+          ls assets-src/src
+      - if: matrix.test
+        run: echo "UT_ASSETS_DIR=${GITHUB_WORKSPACE//\\//}/assets-src" >> "$GITHUB_ENV"
       - run: cmake --preset ${{ matrix.preset }} -DUT_VNET=ON
       - run: cmake --build --preset ${{ matrix.build }}
+      - if: matrix.test
+        run: ctest --preset ${{ matrix.preset }}
