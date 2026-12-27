@@ -1,0 +1,52 @@
+# Temporary, while rooms (UT_VNET) are tried on each platform: only compiles, without the game content.
+name: Rooms
+
+on:
+  push:
+    branches: [claude/great-davinci-zjl4vj]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rooms-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_COMMIT: ab416f89a2d5bcf84b0ca5c38e47bb49f499f36b
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+
+jobs:
+  build:
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: win64, os: windows-2022, preset: win64, build: win64-release }
+          - { name: xbox, os: windows-2022, preset: uwp, build: uwp-release }
+          - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - uses: actions/cache@v6
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ matrix.name }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'triplets/**', 'ports/**') }}
+          restore-keys: vcpkg-${{ matrix.name }}-
+      - run: |
+          git clone https://github.com/microsoft/vcpkg
+          git -C vcpkg checkout -q $VCPKG_COMMIT
+          vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          mkdir -p vcpkg-cache
+      - run: cmake --preset ${{ matrix.preset }} -DUT_VNET=ON
+      - run: cmake --build --preset ${{ matrix.build }}
