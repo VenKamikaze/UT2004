@@ -1,10 +1,11 @@
-# Temporary, while rooms (UT_VNET) are tried on each platform. The content for the tests is the archive the game downloads,
-# which spares the asset repository's LFS quota.
+# Builds every platform with rooms (UT_VNET), which CI and the releases leave out until a relay for players exists.
+# The content for the tests is the archive the game downloads, which spares the asset repository's LFS quota.
 name: Rooms
 
 on:
   push:
     branches: [claude/great-davinci-zjl4vj]
+    paths-ignore: ['**.md', 'doco/**']
 
 permissions:
   contents: read
@@ -26,10 +27,14 @@ jobs:
       matrix:
         include:
           - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true }
+          # As CI builds it, without rooms
           - { name: win64, os: windows-2022, preset: win64, build: win64-release, test: true, args: -DUT_VNET=OFF }
           - { name: xbox, os: windows-2022, preset: uwp, build: uwp-release, args: -DUT_ROOM_RELAY_UDP=relay.example.org:7777 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm, preset: linux64, build: linux64-release, linux: true, test: true }
+          - { name: android, os: ubuntu-24.04, preset: android-arm64, build: android-arm64-release }
           - { name: mac-arm64, os: macos-15, preset: mac-arm64, build: mac-arm64-release, test: true }
-          - { name: mac-arm64, os: macos-14, preset: mac-arm64, build: mac-arm64-release, test: true }
+          # Only compiles. GitHub often has no Apple Silicon runner free.
+          - { name: mac-arm64, os: macos-15-intel, preset: mac-arm64, build: mac-arm64-release }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -92,4 +97,17 @@ jobs:
       - if: matrix.test
         run: ctest --preset ${{ matrix.preset }}
       - if: matrix.test
-        run: grep -a 'Room\.\|tests ran' build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
+        run: grep -a 'Room\.\|  PASSED  ' build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
+
+  switch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container: devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: cmake --preset switch -DUT_VNET=ON
+      - run: cmake --build --preset switch-release --target ut_switch_zip
